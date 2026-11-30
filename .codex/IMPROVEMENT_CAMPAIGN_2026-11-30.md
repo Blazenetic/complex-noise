@@ -876,3 +876,29 @@ The original steps were:
 
 Merging this or any later PR; switching Pages to Actions deployment; branch
 protection; pruning branches or worktrees; any device-test publication.
+
+## Programme progress (liaison record)
+
+The liaison owns this section; workers return deltas to it.
+
+| Campaign | Forge record | Units merged | Open |
+| --- | --- | --- | --- |
+| 1 (waves 0–1) | `cmp_0904a61cdfbe4fb7` | #57 plan, Q2 #58, Q1 #59, U2 #60, Q3 #61, U1 #62, R1 #64 | A1 #63 (follow-up for review A1-R1 and A1-R2) |
+| 2 (wave 2) | `cmp_fe835523596a4513` | U4 #65, R2 #66, U3 #67 | A2 and P1 (after A1) |
+
+- `main` at `16ce196` passes `npm run check` (62/62) locally.
+- Each campaign 1 unit passed CI before merge. Claude (high effort)
+  independently reviewed Q1, A1 and R1, and their findings were fixed or
+  queued. The liaison checked Q2, U2, Q3, U1, U3, U4 and R2.
+- Research for later units is in [`research/`](research/). It used public
+  questions only and has not been checked on a device.
+- **Adjustments from research:**
+  - Q5 deploys from a job in the CI workflow that `needs:` the test jobs,
+    rather than through `workflow_run`.
+  - P5 keeps a hand-bumped cache version with a CI consistency check, so there
+    is still no build step.
+  - P3 favours the pre-rendered WAV `<audio loop>` variant.
+  - A2 tracks envelope values in JavaScript, because Firefox has no
+    `cancelAndHoldAtTime`. Static boost-aware trim comes first, with a
+    WaveShaper as a safety net.
+  - A6 reconsiders `x³` against D7's `v²`.

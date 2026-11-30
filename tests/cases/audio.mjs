@@ -326,42 +326,64 @@ export function registerPlaybackCases(test) {
 
   test('audio recovery resumes the existing loop after context suspension', async page => {
     await clickPlay(page);
-    const remaining = await page.evaluate(async () => {
+    // In Firefox, the click can return before the initial resume completes.
+    await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
+      5000, 'initial playback is active');
+    const before = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
       audio.setTimerHours(1);
+      window.didRecover = () => audio.getPlaybackDiagnostics().events
+        .some(event => event.event === 'recovery-confirmed' && event.contextState === 'running');
+      const earliest = Date.now();
       const remaining = audio.getTimerRemainingMs();
+      const latest = Date.now();
       await audio.getAudioContext().suspend();
-      return remaining;
+      return { earliest: earliest + remaining, latest: latest + remaining, remaining };
     });
-    await until(page, async () => /interrupted/.test((await import('/js/audio.js')).getState().status),
-      5000, 'context suspension should be visible in status');
+    assert(before.remaining > 0, 'playback has an armed timer before recovery');
+    await until(page, () => window.didRecover(),
+      5000, 'the suspended context should recover without a visibility change');
     const result = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
-      const ctx = audio.getAudioContext();
-      document.dispatchEvent(new Event('visibilitychange'));
-      // Wait on audio state, not a guessed duration for resume().
-      if (ctx.state !== 'running') await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          ctx.removeEventListener('statechange', listener);
-          reject(new Error('context did not resume within 5 seconds'));
-        }, 5000);
-        const listener = () => {
-          if (ctx.state !== 'running') return;
-          clearTimeout(timeout);
-          ctx.removeEventListener('statechange', listener);
-          resolve();
-        };
-        ctx.addEventListener('statechange', listener);
-      });
       await audio.play();
-      return { state: audio.getState(),
-        afterRemaining: audio.getTimerRemainingMs(), diagnostics: audio.getPlaybackDiagnostics() };
+      const earliest = Date.now();
+      const remaining = audio.getTimerRemainingMs();
+      const latest = Date.now();
+      return { state: audio.getState(), earliest: earliest + remaining, latest: latest + remaining,
+        diagnostics: audio.getPlaybackDiagnostics() };
     });
     assertEqual(result.state.isPlaying, true, 'playback intent survives an interruption');
-    assertEqual(result.diagnostics.contextState, 'running', 'same context resumes');
+    assertEqual(result.diagnostics.contextState, 'running', 'context resumes');
     assertEqual(result.diagnostics.events.filter(event => event.event === 'source-start').length, 1,
-      'resume and repeated play must not regenerate or restart the native loop');
-    assert(result.afterRemaining <= remaining, 'recovery must not extend the sleep timer');
+      'resume and repeated play keep the native loop');
+    assert(result.earliest <= before.latest && result.latest >= before.earliest,
+      'recovery must preserve the absolute sleep deadline');
+  });
+
+  test('audio recovery accepts one trusted gesture while resume is pending', async page => {
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
+      5000, 'initial playback is active');
+    await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      const context = audio.getAudioContext();
+      const resume = context.resume.bind(context);
+      window.didRecover = () => audio.getPlaybackDiagnostics().events
+        .some(event => event.event === 'recovery-confirmed');
+      window.recoveryCalls = 0;
+      context.resume = () => {
+        window.recoveryCalls++;
+        return window.recoveryCalls === 1 ? new Promise(() => {}) : resume();
+      };
+      await context.suspend();
+      document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a' }));
+    });
+    await until(page, () => window.recoveryCalls === 1, 5000, 'automatic recovery begins');
+    await page.keyboard.press('a');
+    await page.mouse.click(1, 1);
+    await until(page, () => window.didRecover(), 5000, 'trusted key press recovers audio');
+    assertEqual(await page.evaluate(() => window.recoveryCalls), 2,
+      'synthetic input and subsequent gestures do not duplicate recovery');
   });
 
   test('brown and white noise render native loops without inserted silence at common sample rates', async page => {

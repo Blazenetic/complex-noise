@@ -88,7 +88,11 @@ let fadingSourceNode = null;  // source still audible during a fade-out
 let typeSwitchTimerId = null; // delayed source replacement during a colour dip
 let wakeLock = null;
 let playRequest = 0;          // invalidates an async start when stop wins the race
-let resumingContext = null;
+let recovery = null;
+const RECOVERY_BACKOFF_MS = [0, 500, 1000, 2000];
+const RESUME_TIMEOUT_MS = 1500;
+const CLOCK_CHECK_MS = 500;
+const INTERRUPTED_STATUS = 'Audio interrupted · trying to resume';
 const playbackEvents = [];
 const PLAYBACK_EVENT_LIMIT = 32;
 
@@ -116,35 +120,151 @@ export function getPlaybackDiagnostics() {
 }
 
 function playingStatus() {
-  if (audioCtx && audioCtx.state !== 'running') return 'Audio interrupted · pause and play to retry';
+  if (recovery?.interrupted || audioCtx?.state !== 'running') return INTERRUPTED_STATUS;
   if (switchFailed) return 'Colour change failed · try again';
   return timerEndsAt ? `Playing · timer ${timerHours}h` : `${label(currentType)} noise playing`;
 }
 
 function handleContextState() {
   recordPlaybackEvent('context-state');
-  if (!isPlaying) return;
-  if (audioCtx.state === 'running') {
-    checkTimerDeadline();
-    if (isPlaying) setStatus(playingStatus());
-  } else setStatus('Audio interrupted · pause and play to retry');
+  recoverPlayback();
 }
 
-async function resumeExistingSource() {
-  const context = audioCtx;
-  if (!isPlaying || !context || resumingContext === context
-      || !['suspended', 'interrupted'].includes(context.state)) return;
-  resumingContext = context;
-  recordPlaybackEvent('resume-request');
+function recoverPlayback(verifyRunning = false) {
+  checkTimerDeadline(verifyRunning);
+  if (!isPlaying || recovery || (!verifyRunning && audioCtx.state === 'running')) return;
+
+  const job = {
+    attempt: 0, timer: null, phase: 'waiting', interrupted: audioCtx.state !== 'running',
+    gestureUsed: false, rebuild: false, retained: null,
+  };
+  recovery = job;
+  if (job.interrupted) noteInterruption(job);
+  if (recovery === job) runRecovery(job);
+}
+
+function noteInterruption(job) {
+  job.interrupted = true;
+  if (!job.gestureUsed) {
+    document.addEventListener('pointerdown', recoverFromGesture, true);
+    document.addEventListener('pointerup', recoverFromGesture, true);
+    document.addEventListener('keydown', recoverFromGesture, true);
+  }
+  if (statusText !== INTERRUPTED_STATUS) setStatus(INTERRUPTED_STATUS);
+}
+
+function removeRecoveryGesture() {
+  document.removeEventListener('pointerdown', recoverFromGesture, true);
+  document.removeEventListener('pointerup', recoverFromGesture, true);
+  document.removeEventListener('keydown', recoverFromGesture, true);
+}
+
+function recoverFromGesture(event) {
+  if (!event.isTrusted || event.repeat) return;
+  // Touch and pen activation arrives on pointerup.
+  if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+  checkTimerDeadline();
+  const job = recovery;
+  if (!job || job.phase === 'checking') return;
+  job.gestureUsed = true;
+  removeRecoveryGesture();
+  // A native resume may be waiting for activation. Supersede that attempt
+  // synchronously and ignore its eventual settlement.
+  runRecovery(job);
+}
+
+function cancelRecovery() {
+  if (!recovery) return;
+  clearTimeout(recovery.timer);
+  recovery = null;
+  removeRecoveryGesture();
+}
+
+function runRecovery(job) {
+  checkTimerDeadline();
+  if (recovery !== job) return;
+  clearTimeout(job.timer);
+  const attempt = ++job.attempt;
+  const current = () => {
+    if (recovery !== job || job.attempt !== attempt) return false;
+    checkTimerDeadline();
+    return recovery === job;
+  };
+
+  const retry = () => {
+    if (!current()) return;
+    noteInterruption(job);
+    if (recovery !== job) return;
+    if (attempt >= RECOVERY_BACKOFF_MS.length) {
+      discardAudioGraph();
+      stop(false, 'Tap to resume noise');
+      return;
+    }
+    job.phase = 'waiting';
+    job.timer = setTimeout(() => runRecovery(job), RECOVERY_BACKOFF_MS[attempt]);
+  };
+
   try {
-    await context.resume();
-    if (context === audioCtx) checkTimerDeadline();
+    if (job.rebuild || !audioCtx || audioCtx.state === 'closed') {
+      job.rebuild = true;
+      job.retained ??= { buffer: sourceNode.buffer, model: sourceLevel, type: sourceType };
+      cancelPendingTypeSwitch();
+      discardAudioGraph();
+      buildAudioGraph(job.retained.buffer.sampleRate);
+      startSource(job.retained);
+      job.rebuild = false;
+      recordPlaybackEvent('context-rebuilt');
+      if (!current()) return;
+    }
+
+    const context = audioCtx;
+    const verify = () => {
+      if (!current()) return;
+      if (context.state !== 'running') {
+        retry();
+        return;
+      }
+      job.phase = 'checking';
+      const clock = context.currentTime;
+      job.timer = setTimeout(() => {
+        if (!current()) return;
+        if (context.state !== 'running' || context.currentTime <= clock) {
+          if (context.state === 'running' && !job.retained) job.rebuild = true;
+          retry();
+          return;
+        }
+        try {
+          if (job.retained) rampEnvelope(1, FADE_TIME, 0);
+        } catch (err) {
+          job.rebuild = true;
+          retry();
+          return;
+        }
+        cancelRecovery();
+        if (job.retained && currentType !== sourceType) scheduleTypeSwitch();
+        recordPlaybackEvent('recovery-confirmed');
+        if (document.visibilityState === 'visible') requestWakeLock();
+        setStatus(playingStatus());
+      }, CLOCK_CHECK_MS);
+    };
+
+    if (context.state === 'running') {
+      verify();
+      return;
+    }
+    job.phase = 'resuming';
+    const settled = event => {
+      if (!current() || job.phase !== 'resuming') return;
+      clearTimeout(job.timer);
+      if (event) recordPlaybackEvent(event);
+      verify();
+    };
+    job.timer = setTimeout(() => settled('resume-timeout'), RESUME_TIMEOUT_MS);
+    recordPlaybackEvent('resume-request');
+    Promise.resolve(context.resume()).then(() => settled(), () => settled('resume-failed'));
   } catch (err) {
-    if (context !== audioCtx) return;
-    recordPlaybackEvent('resume-failed');
-    if (isPlaying) setStatus('Audio interrupted · pause and play to retry');
-  } finally {
-    if (resumingContext === context) resumingContext = null;
+    clearTimeout(job.timer);
+    retry();
   }
 }
 
@@ -358,12 +478,12 @@ function softCeilingCurve() {
   });
 }
 
-function buildAudioGraph() {
+function buildAudioGraph(sampleRate) {
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor) throw new Error('Web Audio API is not available in this browser');
   // Sleep playback values glitch resistance and power use over instrument-
   // style response latency. This is a browser hint, not a dropout guarantee.
-  const context = new Ctor({ latencyHint: 'playback' });
+  const context = new Ctor({ latencyHint: 'playback', ...(sampleRate ? { sampleRate } : {}) });
   const nodes = [];
   const gains = [stillEqLow, stillEqMid, stillEqHigh];
   const makeFilters = (shadow = false) => EQ_FILTERS.map(([type, frequency, q], i) => {
@@ -422,19 +542,28 @@ function buildAudioGraph() {
   recordPlaybackEvent('context-created');
 }
 
+function discardAudioGraph() {
+  const context = audioCtx;
+  if (!context) return;
+  context.removeEventListener('statechange', handleContextState);
+  disposeSource(sourceNode);
+  cancelPendingFadeOut();
+  disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser,
+    volumeGain, envelopeGain, shaper, ...eqResponse.filters);
+  sourceNode = sourceType = sourceLevel = null;
+  audioCtx = analyser = stillEqLowNode = stillEqMidNode = stillEqHighNode = null;
+  volumeGain = envelopeGain = shaper = eqResponse = envelope = null;
+  if (context.state !== 'closed') {
+    try { context.close().catch(() => {}); } catch (err) { /* graph is already detached */ }
+  }
+}
+
 /**
  * Ensure AudioContext and the permanent node chain exist and are running.
  * Must be called from a user gesture the first time (browser autoplay policy).
  */
 async function ensureAudio() {
-  if (audioCtx?.state === 'closed') {
-    audioCtx.removeEventListener('statechange', handleContextState);
-    disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser,
-      volumeGain, envelopeGain, shaper, ...eqResponse.filters);
-    if (resumingContext === audioCtx) resumingContext = null;
-    audioCtx = analyser = stillEqLowNode = stillEqMidNode = stillEqHighNode = null;
-    volumeGain = envelopeGain = shaper = eqResponse = envelope = null;
-  }
+  if (audioCtx?.state === 'closed') discardAudioGraph();
   if (!audioCtx) buildAudioGraph();
   const context = audioCtx;
   if (context.state === 'suspended' || context.state === 'interrupted') {
@@ -471,9 +600,13 @@ function disposeSource(node) {
   try { node.disconnect(); } catch (err) { /* already disconnected */ }
 }
 
-function startSource() {
+function generateSource() {
   const { buffer, peak, rms } = generateMeasuredNoiseBuffer(audioCtx, currentType);
   const model = { peak, rms, windows: spectrumWindows(buffer.getChannelData(0)), spectrum: null };
+  return { buffer, model, type: currentType };
+}
+
+function startSource({ buffer, model, type } = generateSource()) {
   model.deltaRms = getEqDeltaRms(model, eqResponse);
   const trim = getEqTrim(model);
   let candidate = null;
@@ -492,7 +625,7 @@ function startSource() {
   }
   disposeSource(sourceNode);
   sourceNode = candidate;
-  sourceType = currentType;
+  sourceType = type;
   sourceLevel = model;
   eqTrim = trim;
   switchFailed = false;
@@ -546,17 +679,10 @@ export async function play() {
     if (session && session.type !== 'playback') session.type = 'playback';
   } catch (err) { /* playback can continue without audio-session support */ }
 
-  // Repeated play preserves the loop and deadline while the context can resume.
+  // Repeated play preserves the native loop and the original deadline.
   if (isPlaying) {
-    checkTimerDeadline();
-    if (!isPlaying || audioCtx.state !== 'closed') {
-      await resumeExistingSource();
-      return;
-    }
-    // Rebuilding the graph is still part of the same sleep session.
-    const deadline = timerEndsAt;
-    stop(false, 'Audio interrupted · press play to retry');
-    timerEndsAt = deadline;
+    recoverPlayback();
+    return;
   }
   const request = ++playRequest;
   // A pause started less than FADE_TIME ago has a teardown queued that would
@@ -574,12 +700,11 @@ export async function play() {
     throw err;
   }
 
-  if (request !== playRequest || finishExpiredStart()) return;
+  if (request !== playRequest) return;
 
   try {
     rampEnvelope(0, 0);
     startSource();
-    if (finishExpiredStart()) return;
     // A fresh source always starts from silence, including after a rapid restart.
     rampEnvelope(1, FADE_TIME, 0);
   } catch (err) {
@@ -594,21 +719,8 @@ export async function play() {
   }
 
   isPlaying = true;
-  setStatus(playingStatus());
-
-  requestWakeLock();
-  scheduleTimer(timerEndsAt); // may replace the status with the timer confirmation
-}
-
-function finishExpiredStart() {
-  if (!timerEndsAt || Date.now() < timerEndsAt) return false;
-  disposeSource(sourceNode);
-  sourceNode = null;
-  sourceType = null;
-  sourceLevel = null;
-  clearTimer();
-  setStatus('Sleep timer ended');
-  return true;
+  scheduleTimer();
+  if (isPlaying) requestWakeLock();
 }
 
 /**
@@ -620,7 +732,9 @@ export function stop(fade = true, endStatus = 'Paused') {
   // stop() can arrive before the first resume promise resolves, while
   // isPlaying is still false. Invalidate that start before checking state.
   playRequest++;
-  if (!audioCtx || !isPlaying) {
+  const canFade = fade && !recovery?.interrupted && audioCtx?.state === 'running';
+  cancelRecovery();
+  if (!isPlaying) {
     clearTimer();
     return;
   }
@@ -628,7 +742,7 @@ export function stop(fade = true, endStatus = 'Paused') {
   cancelPendingTypeSwitch();
   cancelPendingFadeOut();
 
-  if (fade) {
+  if (canFade) {
     rampEnvelope(0, FADE_TIME);
 
     // Hand the node to `fadingSourceNode` so a play() during the fade can
@@ -645,7 +759,7 @@ export function stop(fade = true, endStatus = 'Paused') {
     disposeSource(sourceNode);
     sourceNode = null;
     sourceLevel = null;
-    if (audioCtx.state !== 'closed') rampEnvelope(0, 0);
+    if (audioCtx && audioCtx.state !== 'closed') rampEnvelope(0, 0);
   }
 
   isPlaying = false;
@@ -672,11 +786,11 @@ export function setType(type) {
   currentType = type;
   write(STORAGE_KEYS.type, type);
 
-  if (!isPlaying) {
-    emit();
-    return;
-  }
+  if (isPlaying && !recovery?.retained) scheduleTypeSwitch();
+  emit();
+}
 
+function scheduleTypeSwitch() {
   rampEnvelope(0, TYPE_SWITCH_FADE_OUT);
   const dipEndsAt = envelope.end;
   const replace = () => {
@@ -710,8 +824,6 @@ export function setType(type) {
     setStatus(playingStatus());
   };
   typeSwitchTimerId = setTimeout(replace, TYPE_SWITCH_FADE_OUT * 1000 + 10);
-
-  emit();
 }
 
 function normaliseVolume(value) {
@@ -813,11 +925,11 @@ export function setTimerHours(hours) {
  */
 let timerEndsAt = 0;
 
-function scheduleTimer(deadline = 0) {
+function scheduleTimer() {
   clearTimer();
   if (timerHours > 0) {
     const now = Date.now();
-    timerEndsAt = deadline || now + timerHours * 3600 * 1000;
+    timerEndsAt = now + timerHours * 3600 * 1000;
     armTimer(timerEndsAt - now);
   }
   setStatus(playingStatus());
@@ -836,15 +948,14 @@ function armTimer(ms) {
 }
 
 /**
- * Re-check the deadline against the wall clock. Called when the page becomes
- * visible again, which is the moment a suspended device gets to notice that the
- * hour the user asked for elapsed while it was asleep.
+ * Re-check the deadline against the wall clock. Page return also re-arms
+ * the timeout in case the browser delayed it while the device slept.
  */
-function checkTimerDeadline() {
+function checkTimerDeadline(rearm = false) {
   if (!isPlaying || timerEndsAt === 0) return;
   const remaining = timerEndsAt - Date.now();
   if (remaining <= 0) stop(true, 'Sleep timer ended');
-  else armTimer(remaining);
+  else if (rearm) armTimer(remaining);
 }
 
 function clearTimer() {
@@ -924,14 +1035,18 @@ function releaseWakeLock() {
   Promise.resolve(lock.release()).catch(() => {});
 }
 
-// Re-acquire the wake lock when the tab becomes visible again while playing,
-// and take the opportunity to check whether the sleep timer came due while the
-// device was asleep.
+function handlePageReturn() {
+  recoverPlayback(true);
+  if (isPlaying && !recovery?.interrupted && document.visibilityState === 'visible') requestWakeLock();
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  checkTimerDeadline();
-  if (isPlaying && !wakeLock) requestWakeLock();
-  // Resume the same native looping source, never generate another buffer or
-  // reset the deadline. The expired-timer check deliberately runs first.
-  resumeExistingSource();
+  if (document.visibilityState === 'visible') handlePageReturn();
 });
+window.addEventListener('pageshow', handlePageReturn);
+// Chromium lifecycle events are optional hints. Hiding or freezing the page
+// never proactively suspends a context that can continue playing.
+if ('onfreeze' in document) {
+  document.addEventListener('freeze', () => checkTimerDeadline());
+  document.addEventListener('resume', handlePageReturn);
+}

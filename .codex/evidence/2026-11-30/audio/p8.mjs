@@ -1,27 +1,32 @@
 import { run } from './harness.mjs';
-const r = await run(async page => {
+
+const result = await run(async page => {
   await page.click('#playBtn', { force: true });
-  await page.waitForTimeout(1200);
-  return await page.evaluate(async () => {
-    const audio = await import('/js/audio.js'); const ctx = audio.getAudioContext();
-    const out = {};
-    await ctx.suspend();                    // OS/other-app interruption stand-in
-    await new Promise(r => setTimeout(r, 300));
-    out.afterSuspend = { state: ctx.state, status: audio.getState().status, isPlaying: audio.getState().isPlaying };
-    // wait 3 s: does anything try to recover without a visibility change/tap?
-    await new Promise(r => setTimeout(r, 3000));
-    out.after3s = { state: ctx.state, status: audio.getState().status };
-    // Simulate iOS: resume() promise stays pending until interruption ends
-    const realResume = ctx.resume.bind(ctx); let calls = 0;
-    ctx.resume = () => { calls++; return new Promise(() => {}); };
+  await page.waitForFunction(() => window.complexNoiseStill.getAudioState().isPlaying);
+
+  return page.evaluate(async () => {
+    const audio = await import('/js/audio.js');
+    const context = audio.getAudioContext();
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const snapshot = () => ({ state: context.state, status: audio.getState().status,
+      isPlaying: audio.getIsPlaying(),
+      sourceStarts: audio.getPlaybackDiagnostics().events.filter(e => e.event === 'source-start').length });
+
+    await context.suspend(); // Stand-in for a visible-page interruption
+    await wait(3000);
+    const visibleInterruption = snapshot();
+
+    // Install the hang before the interruption so automatic and
+    // visibility-triggered implementations both see it on their first attempt.
+    const resume = context.resume.bind(context);
+    let resumeCalls = 0;
+    context.resume = () => ++resumeCalls === 1 ? new Promise(() => {}) : resume();
+    await context.suspend();
     document.dispatchEvent(new Event('visibilitychange'));
-    await new Promise(r => setTimeout(r, 100));
-    ctx.resume = (...a) => { calls++; return realResume(...a); };
+    await wait(100);
     document.dispatchEvent(new Event('visibilitychange'));
-    await new Promise(r => setTimeout(r, 500));
-    out.resumeCallsAfterSecondVisibility = calls;   // 1 => second attempt blocked by resumePending
-    out.stateAfter = ctx.state;
-    return out;
+    await wait(3200);
+    return { visibleInterruption, resumeCalls, afterHungResume: snapshot() };
   });
 });
-console.log(JSON.stringify(r, null, 1));
+console.log(JSON.stringify(result, null, 2));

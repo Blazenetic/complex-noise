@@ -205,16 +205,20 @@ const els = {
 // Helpers
 // ----------------------------------------------------------
 
+let applyingTimerFade = false;
+
 /** Render timer settings and the active wall-clock countdown together. */
-function updateTimerDisplay({ timerHours, timerStopAt, timerFadeSeconds, timerEndsAt, timerRemainingMs }) {
-  const hours = timerStopAt ? 0 : timerHours;
-  const selection = timerStopAt ? `Stop at ${timerStopAt}` : formatTimerDuration(hours * 3600000);
-  els.timer.value = String(hours);
-  els.timer.setAttribute('aria-valuenow', String(hours));
-  els.timer.setAttribute('aria-valuetext', selection);
-  setText(els.timerValue, selection);
+function updateTimerDisplay({
+  timerHours, timerStopAt, timerFadeSeconds, timerEndsAt, timerRemainingMs,
+  timerStopAtPreviewMs, timerStopAtUnavailable, isPlaying,
+}) {
+  const duration = formatTimerDuration(timerHours * 3600000);
+  els.timer.value = String(timerHours);
+  els.timer.setAttribute('aria-valuenow', String(timerHours));
+  els.timer.setAttribute('aria-valuetext', timerStopAt ? `${duration} (duration setting)` : duration);
+  setText(els.timerValue, timerStopAt ? `Stop at ${timerStopAt}` : duration);
   els.timerPresets.forEach(button => {
-    button.setAttribute('aria-pressed', String(!timerStopAt && Number(button.dataset.timerHours) === hours));
+    button.setAttribute('aria-pressed', String(!timerStopAt && Number(button.dataset.timerHours) === timerHours));
   });
 
   // Preserve an unsubmitted time while unrelated audio state changes.
@@ -223,20 +227,28 @@ function updateTimerDisplay({ timerHours, timerStopAt, timerFadeSeconds, timerEn
     els.timerStopAt.value = timerStopAt;
   }
   const fadeValue = String(timerFadeSeconds);
-  if (els.timerFadeSeconds.defaultValue !== fadeValue || document.activeElement !== els.timerFadeSeconds) {
+  if (applyingTimerFade || els.timerFadeSeconds.defaultValue !== fadeValue
+    || document.activeElement !== els.timerFadeSeconds) {
     els.timerFadeSeconds.defaultValue = fadeValue;
     els.timerFadeSeconds.value = fadeValue;
   }
 
   const active = timerEndsAt > 0 && timerRemainingMs > 0;
+  let line = '';
   if (active) {
     const deadline = new Date(timerEndsAt);
     const hh = String(deadline.getHours()).padStart(2, '0');
     const mm = String(deadline.getMinutes()).padStart(2, '0');
-    setText(els.timerCountdown, `Ends ${hh}:${mm} · ${formatTimerDuration(timerRemainingMs, true)} left`);
+    line = `Ends ${hh}:${mm} · ${formatTimerDuration(timerRemainingMs, true)} left`;
+  } else if (timerStopAtUnavailable) {
+    line = `Stop at ${timerStopAt} is more than 12 h away · timer off`;
+  } else if (timerStopAt && !isPlaying) {
+    line = `Stop at ${timerStopAt} · in ${formatTimerDuration(timerStopAtPreviewMs, true)}`;
   }
-  if (els.timerCountdownRow.hidden === active) {
-    els.timerCountdownRow.hidden = !active;
+  setText(els.timerCountdown, line);
+  if (els.timerCountdownRow.hidden !== !line || els.timerExtend.hidden === active) {
+    els.timerCountdownRow.hidden = !line;
+    els.timerExtend.hidden = !active;
     scheduleKeepOutMeasure();
   }
 }
@@ -865,7 +877,12 @@ function bindEvents() {
   });
   els.timerExtend.addEventListener('click', () => audio.extendTimer());
   els.timerFadeSeconds.addEventListener('change', event => {
-    audio.setTimerFadeSeconds(event.target.valueAsNumber);
+    applyingTimerFade = true;
+    try {
+      audio.setTimerFadeSeconds(event.target.valueAsNumber);
+    } finally {
+      applyingTimerFade = false;
+    }
   });
 
   els.safetyDismiss.addEventListener('click', () => {

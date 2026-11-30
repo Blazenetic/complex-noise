@@ -186,13 +186,17 @@ of the equaliser's change to the signal. Four of the eight settings at volume
 
 ## Sleep timer
 
-Duration rounds to the nearest quarter-hour between Off and 10 hours. A
-clock-time selection picks the next local occurrence of HH:MM, including
-tomorrow when today's time has been reached. Selecting a duration clears the
-clock-time selection, and clearing the clock-time selection restores the
-previous duration. Extend adds 15 minutes to the live deadline and keeps the
-saved preferences for the next Play. Extending during a fade restores the
-listening level over 3 seconds before the new fade.
+Duration rounds to the nearest quarter-hour between Off and 10 hours. Stop at
+previews the next local occurrence of the selected time up to 12 hours ahead.
+If an autumn clock change repeats that time, the next occurrence may be the
+second instance. A time beyond 12 hours stays saved and leaves the timer off
+until the user picks again. The slider continues to show the saved duration
+in Stop at mode. Adjusting the slider switches back to duration mode.
+
+The countdown updates separately from the spoken status. Extend adds 15
+minutes to the live deadline and keeps the saved preferences for the next
+Play. Only Extend and Off can raise the timer gain. During a fade they
+restore the listening level smoothly.
 
 The absolute wall-clock deadline survives interruption and passive recovery.
 The engine schedules the fade on the audio clock so an advancing context can
@@ -204,9 +208,11 @@ zero at the projected deadline. Volume and EQ use their own stages.
 
 While armed, the engine publishes remaining time about every 30 seconds. It
 checks for expiry on page return and during recovery. A resumed context
-recalculates the remaining fade before unmuting. On expiry, the engine stops
-the source, releases the wake lock, suspends a running context and waits for
-explicit Play. A new Play during that suspension uses a fresh context.
+recalculates the remaining fade before unmuting. The audio clock normally
+reaches zero on its own. At expiry, JavaScript releases the wake lock and
+cleans up the source. If a wall-clock jump catches an audible source, the
+engine fades it out over 300 ms before suspending the context. A new Play
+during that suspension uses a fresh context.
 If both clocks stop while the device sleeps, cleanup waits until the browser
 delivers a wake event or runs the scheduled callback.
 

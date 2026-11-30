@@ -298,7 +298,7 @@ export function registerPlaybackCases(test) {
     });
     await until(page, () => {
       const { status, type } = window.complexNoiseStill.getAudioState();
-      return status.includes('timer 1 h') && type === 'white';
+      return status === 'Playing · sleep timer on' && type === 'white';
     }, 3000, 'timer remains visible');
     // Wait for the actual replacement, not just the immediate selection.
     await until(page, () => window.__timerTestAudio.getPlaybackDiagnostics().events
@@ -314,7 +314,7 @@ export function registerPlaybackCases(test) {
         mini: document.getElementById('minimisedStatus').textContent };
     });
     assert(Math.abs(after.deadline - deadline) < 20, 'colour switch must preserve the deadline');
-    assert(/timer 1 h/.test(after.status), 'completed switch must retain timer status');
+    assert(/sleep timer on/.test(after.status), 'completed switch must retain timer status');
     assertEqual(after.primary, 'White noise playing', 'primary status reflects disabled timer');
     assertEqual(after.mini, after.primary, 'mini status follows the same snapshot');
   });
@@ -641,8 +641,10 @@ export function registerWakeLockAndTimerCases(test) {
       await until(page, () => window.complexNoiseStill, 3000, 'app boots after timer restore');
       const restored = await page.evaluate(() => ({
         hours: window.complexNoiseStill.getAudioState().timerHours,
+        slider: Number(document.getElementById('timer').value),
       }));
       assertEqual(restored.hours, expected, `stored timer ${stored}`);
+      assertEqual(restored.slider, expected, `slider matches restored timer ${stored}`);
     }
 
     await page.evaluate(() => {

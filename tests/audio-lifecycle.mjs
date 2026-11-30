@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { getEventListeners } from 'node:events';
-import { FADE_TIME, START_FADE_TIME, TYPE_SWITCH_FADE_IN, formatTimerDuration } from '../js/constants.js';
+import { DEFAULTS, FADE_TIME, START_FADE_TIME, TYPE_SWITCH_FADE_IN, formatTimerDuration } from '../js/constants.js';
 
 let instance;
 let deferResume = false;
@@ -164,6 +164,7 @@ async function freshAudio() {
   nativeHold = false;
   const audio = await import(`../js/audio.js?test=${serial++}`);
   audio.setTimerHours(0);
+  audio.setTimerFadeSeconds(DEFAULTS.timerFadeSeconds);
   audio.setType('brown');
   return audio;
 }
@@ -602,7 +603,7 @@ test('pageshow confirms a stalled clock twice and tries suspend and resume befor
   assert.equal(instance.gainNodes[0].gain.events.at(-1)[1], 0.05);
   instance.fixedTime = 2;
   await tick(t, 32);
-  assert.equal(audio.getState().status, 'Playing · timer 1 h');
+  assert.equal(audio.getState().status, 'Playing · sleep timer on');
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
   assert.deepEqual(instance.gainNodes[1].gain.events.filter(event => event[2] >= 2 && event[2] <= 2.2).slice(-2),
     [['anchor', 0, 2], ['ramp', 1, 2.2]]);
@@ -628,7 +629,7 @@ test('a 20 second interruption can end naturally without resetting the sleep tim
   assert.match(audio.getState().status, /interrupted/);
   instance.changeState('running');
   for (let i = 0; i < 5; i++) await tick(t, 500);
-  assert.equal(audio.getState().status, 'Playing · timer 1 h');
+  assert.equal(audio.getState().status, 'Playing · sleep timer on');
   assert.equal(instance.sources.length, 1);
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
 });
@@ -958,7 +959,7 @@ test('timer and switch status follow the active deadline and interruption', asyn
   const previous = instance.sources[0];
   audio.setType('white');
   await until(() => previous.stopped);
-  assert.match(audio.getState().status, /timer 1 h/);
+  assert.match(audio.getState().status, /sleep timer on/);
   assert.ok(audio.getTimerRemainingMs() <= remaining && audio.getTimerRemainingMs() > 0);
   audio.setTimerHours(0);
   assert.equal(audio.getTimerRemainingMs(), 0);
@@ -1047,15 +1048,117 @@ test('clock time at midnight uses a local calendar day and Extend preserves pref
   assert.equal(audio.getState().timerEndsAt, midnight + 900_000);
   assert.equal(audio.getState().timerStopAt, '00:00');
   assert.equal(audio.getState().timerHours, 1.25);
-  audio.setTimerStopAt('23:57');
-  assert.equal(audio.getState().timerEndsAt, new Date(2026, 11, 1, 23, 57).getTime());
-  assert.ok(audio.getState().timerRemainingMs > 10 * 3_600_000);
-  audio.stop(false);
-  await playWithMockClock(audio, t);
-  assert.equal(audio.getState().timerEndsAt, new Date(2026, 11, 1, 23, 57).getTime());
   audio.setTimerHours(0);
   assert.equal(audio.getState().timerStopAt, '');
   assert.equal(audio.getState().timerEndsAt, 0);
+});
+
+test('Stop at accepts eleven hours and retains, but refuses, a 23 h 55 m preference', async t => {
+  const audio = await freshAudio();
+  const now = new Date(2026, 11, 1, 21, 0).getTime();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  t.after(() => audio.stop(false));
+
+  audio.setTimerStopAt('08:00');
+  assert.equal(audio.getState().timerStopAtPreviewMs, 11 * 3_600_000);
+  await playWithMockClock(audio, t);
+  assert.equal(audio.getState().timerEndsAt, new Date(2026, 11, 2, 8, 0).getTime());
+  audio.stop(false);
+
+  audio.setTimerStopAt('20:55');
+  assert.equal(audio.getState().timerStopAtPreviewMs, (23 * 60 + 55) * 60_000 - 32);
+  await playWithMockClock(audio, t);
+  assert.equal(audio.getState().timerEndsAt, 0);
+  assert.equal(audio.getState().timerStopAtUnavailable, true);
+  assert.equal(audio.getState().timerStopAt, '20:55');
+  assert.equal(audio.getIsPlaying(), true);
+
+  audio.stop(false);
+  t.mock.timers.setTime(new Date(2026, 11, 2, 20, 0).getTime());
+  await playWithMockClock(audio, t);
+  assert.equal(audio.getState().timerEndsAt, 0, 'a refused selection stays off until picked again');
+  audio.setTimerStopAt('20:55');
+  assert.ok(audio.getState().timerEndsAt > 0);
+  assert.equal(audio.getState().timerStopAtUnavailable, false);
+});
+
+test('a stopped clock-time preview updates each visible minute and refreshes on return', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 11, 1, 21, 0).getTime() });
+  t.after(() => audio.setTimerHours(0));
+  let snapshot;
+  let updates = 0;
+  audio.subscribe(state => { snapshot = state; updates++; });
+  audio.setTimerStopAt('07:00');
+  assert.equal(snapshot.timerStopAtPreviewMs, 600 * 60_000);
+  await tick(t, 60_000);
+  assert.equal(snapshot.timerStopAtPreviewMs, 599 * 60_000);
+  document.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  const hiddenUpdates = updates;
+  await tick(t, 60_000);
+  assert.equal(updates, hiddenUpdates);
+  document.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(snapshot.timerStopAtPreviewMs, 598 * 60_000);
+});
+
+test('Stop at chooses the second occurrence in the Europe/London autumn fold', async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'Europe/London';
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  });
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-10-25T00:20:00Z') });
+  t.after(() => audio.stop(false));
+  audio.setTimerStopAt('01:10');
+  assert.equal(audio.getState().timerStopAtPreviewMs, 50 * 60_000);
+  await playWithMockClock(audio, t);
+  assert.equal(audio.getState().timerEndsAt, Date.parse('2026-10-25T01:10:00Z'));
+});
+
+test('shortening a 300 s fade to 10 s at 60 s remaining cannot raise the timer gain', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(0.25);
+  audio.setTimerFadeSeconds(300);
+  await playWithMockClock(audio, t);
+  const { timerEndsAt } = audio.getState();
+  const param = instance.gainNodes[1].gain;
+  const audioEnd = param.events.at(-1)[2];
+  instance.fixedTime = audioEnd - 60;
+  t.mock.timers.setTime(timerEndsAt - 60_000);
+  const previous = param.events.length;
+  audio.setTimerFadeSeconds(10);
+  const [anchor, ...ramps] = param.events.slice(previous).filter(event => event[0] !== 'cancel');
+  assert.ok(Math.abs(anchor[1] - 0.2 ** 1.66) < 1e-8);
+  assert(ramps.every(event => event[1] <= anchor[1]));
+  assert.deepEqual(ramps.at(-1), ['ramp', 0, audioEnd]);
+  assert.equal(audio.getState().timerEndsAt, timerEndsAt);
+});
+
+test('a forward jump past the deadline fades an audible source over 300 ms before cleanup', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(0.25);
+  await playWithMockClock(audio, t);
+  const context = instance;
+  const param = context.gainNodes[1].gain;
+  context.fixedTime = param.events.at(-1)[2] - 30;
+  const old = context.sources[0];
+  t.mock.timers.setTime(audio.getState().timerEndsAt + 1);
+  window.dispatchEvent(new Event('pageshow'));
+  assert.equal(audio.getIsPlaying(), false);
+  assert.equal(audio.getState().status, 'Sleep timer ended');
+  assert.equal(old.stopped, false);
+  assert.deepEqual(param.events.at(-1), ['ramp', 0, context.currentTime + 0.3]);
+  await tick(t, 350);
+  assert.equal(old.stopped, true);
+  assert.equal(context.suspendCalls, 1);
 });
 
 test('timer countdown publishes at 30 seconds and Extend restores level smoothly during the fade', async t => {

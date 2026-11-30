@@ -502,3 +502,9 @@ See also the live technical orientation in [AGENTS.md](../AGENTS.md), the contri
 > **Darling:** No.
 
 The software stays calm. The documentation is allowed a little chaos at the edges. That is still the deal.
+
+During playback, five minutes without input temporarily hides the HUD and
+canvas overlays and releases the source listing raster. Input or the end of
+playback brings back the overlays allowed by the current settings and chrome
+state. Night keeps the entire Still Field and HUD hidden until you return to
+the minimised controls. The overlay choices remain saved.

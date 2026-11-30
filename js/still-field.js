@@ -49,6 +49,7 @@
  * the snapshot published via `subscribe()`.
  */
 
+import { getIsPlaying } from './audio.js';
 import { applyCanvasVisibility, clearFieldCanvas, clearInfoCanvas, surfaces, watchReducedMotion } from './still-field/view.js';
 import { settings, emit } from './still-field/settings.js';
 import * as prefs from './still-field/settings.js';
@@ -72,6 +73,48 @@ export { refreshThemeColors } from './still-field/palette.js';
 const RESIZE_DEBOUNCE_MS = 150;
 
 let resizeDebounceId = null;
+const IDLE_AFTER_MS = 5 * 60 * 1000;
+let lastActivityMs = 0;
+let idleTimeoutId = null;
+
+function setIdle(idle) {
+  if (settings.idle === idle) return;
+  prefs.setIdle(idle);
+  if (idle) {
+    resetInstrumentation();
+    resetEdgeSlots();
+    forgetCodeTicker();
+    clearInfoCanvas();
+  }
+  emit();
+}
+
+function checkIdleDeadline() {
+  idleTimeoutId = null;
+  if (!getIsPlaying()) return;
+  const remaining = IDLE_AFTER_MS - (performance.now() - lastActivityMs);
+  if (remaining > 0) {
+    idleTimeoutId = setTimeout(checkIdleDeadline, remaining);
+  } else {
+    setIdle(true);
+  }
+}
+
+/** Reset the idle deadline on user input or when playback starts. */
+export function noteActivity() {
+  lastActivityMs = performance.now();
+  if (getIsPlaying() && idleTimeoutId === null) {
+    idleTimeoutId = setTimeout(checkIdleDeadline, IDLE_AFTER_MS);
+  }
+  setIdle(false);
+}
+
+/** Restore the normal renderer policy when playback ends. */
+export function endIdleTracking() {
+  clearTimeout(idleTimeoutId);
+  idleTimeoutId = null;
+  setIdle(false);
+}
 
 // ----------------------------------------------------------
 // Setup
@@ -135,7 +178,7 @@ export function handleResize() {
   if (resizeDebounceId) clearTimeout(resizeDebounceId);
   resizeDebounceId = setTimeout(() => {
     resizeDebounceId = null;
-    resizeField();
+    if (!settings.night) resizeField();
   }, RESIZE_DEBOUNCE_MS);
 }
 
@@ -151,7 +194,7 @@ export function handleResize() {
  * @returns {boolean} true if the overlay consumed the press
  */
 export function handleOverlayPointer(x, y) {
-  if (!settings.enabled || !settings.nerd) return false;
+  if (!settings.enabled || !settings.nerd || settings.idle || settings.night) return false;
   if (!hitsCodeHeader(x, y)) return false;
   setCodeFolded(!settings.codeFolded);
   return true;
@@ -174,7 +217,7 @@ export function getStillFieldEdges() { return settings.edges; }
 export function getNerdFolded() { return settings.nerdFolded; }
 /** Mean seconds a callout mode holds before the field rotates it. */
 export function getStillFieldDwell() { return settings.dwell; }
-/** Cap in frames per second the render loop is currently honouring. */
+/** Frame cap selected in Field Lab. */
 export function getStillFieldFps() { return settings.fps; }
 /** The field's smoothed 0–1 energy, mirrored to `--still-energy`. */
 export function getStillEnergy() { return energy.level; }
@@ -194,18 +237,30 @@ export function getStillEnergy() { return energy.level; }
  */
 export function setStillFieldEnabled(on) {
   prefs.setEnabled(on);
-  applyCanvasVisibility(settings.enabled);
+  syncFieldVisibility();
+  emit();
+}
 
-  if (settings.enabled) {
+/** Suspend both canvases in Night and restore the current field preferences on exit. */
+export function setNightFieldSuppressed(night) {
+  if (settings.night === night) return;
+  prefs.setNight(night);
+  if (!night) resizeField();
+  syncFieldVisibility();
+}
+
+function syncFieldVisibility() {
+  const visible = settings.enabled && !settings.night;
+  applyCanvasVisibility(visible);
+  if (visible) {
     startLoop();
   } else {
     stopLoop();
     energy.level = 0;
     publishEnergy(0);
     clearFieldCanvas();
-    clearInfoCanvas(true);
+    clearInfoCanvas();
   }
-  emit();
 }
 
 /**

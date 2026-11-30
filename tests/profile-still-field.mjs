@@ -38,6 +38,7 @@ const CHURN_CYCLES = 12;
 const filterArg = process.argv.find(arg => arg.startsWith('--filter='));
 const filter = filterArg ? filterArg.slice('--filter='.length) : '';
 const churn = process.argv.includes('--churn');
+const playback = process.argv.includes('--playback');
 const dprArg = process.argv.find(arg => arg.startsWith('--dpr='));
 const deviceScaleFactor = dprArg ? Number(dprArg.slice('--dpr='.length)) : 1;
 if (!Number.isFinite(deviceScaleFactor) || deviceScaleFactor <= 0 || deviceScaleFactor > 2) {
@@ -86,6 +87,19 @@ const scenarios = [
     minimise: true,
   },
 ];
+
+const playbackScenarios = [
+  ['desktop', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+].flatMap(([device, viewport]) => ['active', 'idle', 'night'].map(mode => ({
+  name: `${device}-playback-${mode}`,
+  viewport,
+  nodes: 'default',
+  overlays: { callouts: true, edges: true, code: true },
+  throttle: 1,
+  minimise: mode === 'night',
+  mode,
+})));
 
 const focusedDesktop = [
   ['desktop-150-callouts', { callouts: true, edges: false, code: false }],
@@ -160,11 +174,64 @@ async function sampleScenario(browser, server, scenario) {
     };
   });
 
+  if (scenario.mode) {
+    await page.addInitScript(({ mode }) => {
+      const probe = window.fieldProbe = { callbacks: 0, frames: 0, infoClears: 0, workMs: 0 };
+      const raf = window.requestAnimationFrame.bind(window);
+      const now = performance.now.bind(performance);
+      window.requestAnimationFrame = callback => raf(time => {
+        probe.callbacks++;
+        const before = probe.frames;
+        const started = now();
+        callback(time);
+        if (probe.frames !== before) probe.workMs += now() - started;
+      });
+      const { fillRect, clearRect } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+        if (this.canvas.id === 'stillField') probe.frames++;
+        return fillRect.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+        if (this.canvas.id === 'stillFieldInfo') probe.infoClears++;
+        return clearRect.apply(this, args);
+      };
+      if (mode !== 'idle') return;
+
+      // Advance only the idle deadline check. The measurement window, RAF,
+      // audio clock and every other timer still use the native browser clock.
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay !== 300_000) return timeout(callback, delay, ...args);
+        return timeout(() => {
+          performance.now = () => now() + 300_000;
+          try {
+            callback(...args);
+          } finally {
+            delete performance.now;
+          }
+        }, 1000);
+      };
+    }, { mode: scenario.mode });
+  }
+
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: scenario.throttle });
   await page.goto(`${server.origin}/index.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.complexNoiseStill, null, { timeout: 15000 });
   await configure(page, scenario);
+  if (scenario.mode) {
+    if (scenario.mode === 'night' && await page.locator('#nightToggle').count() === 0) {
+      await context.close();
+      return { name: scenario.name, skipped: 'Night unavailable in this revision' };
+    }
+    if (scenario.mode === 'night') {
+      await page.click('#minimisedPlayBtn', { force: true });
+      await page.click('#nightToggle');
+    } else {
+      await page.click('#playBtn', { force: true });
+    }
+    await page.waitForFunction(() => window.complexNoiseStill.getAudioState().isPlaying);
+  }
   await page.waitForTimeout(WARMUP_MS);
   if (process.env.PROFILE_SCREENSHOT) {
     await page.screenshot({
@@ -175,6 +242,9 @@ async function sampleScenario(browser, server, scenario) {
 
   await cdp.send('HeapProfiler.collectGarbage');
   const heapBefore = await cdp.send('Runtime.getHeapUsage');
+  const start = scenario.mode ? await page.evaluate(() => ({
+    ...window.fieldProbe, now: performance.now(),
+  })) : null;
   const samples = [];
   const sampleCount = Math.floor(SAMPLE_MS / SAMPLE_INTERVAL_MS);
   for (let i = 0; i < sampleCount; i++) {
@@ -198,6 +268,12 @@ async function sampleScenario(browser, server, scenario) {
   }
   await cdp.send('HeapProfiler.collectGarbage');
   const heapAfter = await cdp.send('Runtime.getHeapUsage');
+  const end = start && await page.evaluate(() => ({
+    ...window.fieldProbe,
+    now: performance.now(),
+    idle: window.complexNoiseStill.getFieldState().idle ?? false,
+    rasterBytes: window.complexNoiseStill.getFieldStats().rasterBytes,
+  }));
 
   const last = samples.at(-1);
   const result = {
@@ -227,6 +303,19 @@ async function sampleScenario(browser, server, scenario) {
     errors,
   };
 
+  if (end) {
+    const seconds = (end.now - start.now) / 1000;
+    const rate = key => Number(((end[key] - start[key]) / seconds).toFixed(2));
+    result.playback = {
+      idle: end.idle,
+      seconds: Number(seconds.toFixed(2)),
+      rafPerSecond: rate('callbacks'),
+      drawsPerSecond: rate('frames'),
+      infoClearsPerSecond: rate('infoClears'),
+      drawCallbackMsPerSecond: rate('workMs'),
+      rasterBytes: end.rasterBytes,
+    };
+  }
   await context.close();
   return result;
 }
@@ -394,14 +483,14 @@ const browser = await chromium.launch({
 try {
   const results = [];
   if (!churn) {
-    for (const scenario of scenarios) {
+    for (const scenario of playback ? playbackScenarios : scenarios) {
       if (filter && !scenario.name.includes(filter)) continue;
       const result = await sampleScenario(browser, server, scenario);
       results.push(result);
       console.log(JSON.stringify(result));
     }
 
-    for (const [name, overlays] of focusedDesktop) {
+    for (const [name, overlays] of playback ? [] : focusedDesktop) {
       if (filter && !name.includes(filter)) continue;
       const result = await sampleScenario(browser, server, {
         name,

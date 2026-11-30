@@ -92,6 +92,7 @@ const els = {
   /** Dedicated minimise action button inside the Still Field card. */
   chromeMinimise: document.getElementById('uiChromeMinimise'),
   minimisedChrome: document.getElementById('minimisedChrome'),
+  nightToggle: document.getElementById('nightToggle'),
   offlineUpdate: document.getElementById('offlineUpdate'),
   offlineAnnouncement: document.getElementById('offlineAnnouncement'),
   // Package D/E foundations — toggles already in index.html
@@ -455,6 +456,7 @@ function syncNerdHud(state) {
 
   if (els.nerdHud) {
     els.nerdHud.hidden = !on;
+    els.nerdHud.toggleAttribute('data-idle', state.idle);
     els.nerdHud.classList.toggle('nerd-hud--folded', Boolean(state.nerdFolded));
   }
 
@@ -464,7 +466,7 @@ function syncNerdHud(state) {
     els.nerdFoldBtn.title = state.nerdFolded ? 'Expand' : 'Fold';
   }
 
-  const shouldRun = on && !uiChrome.isHidden() && document.visibilityState !== 'hidden';
+  const shouldRun = on && !state.idle && !uiChrome.isHidden() && document.visibilityState !== 'hidden';
   if (shouldRun && nerdHudTimerId === null) {
     updateNerdHud();
     nerdHudTimerId = setInterval(updateNerdHud, NERD_HUD_INTERVAL_MS);
@@ -565,8 +567,10 @@ function renderAudio(state) {
   // renderAudio also fires for volume and timer changes mid-session.
   if (state.isPlaying && playingSinceMs === 0) {
     playingSinceMs = performance.now();
-  } else if (!state.isPlaying) {
+    stillField.noteActivity();
+  } else if (!state.isPlaying && playingSinceMs !== 0) {
     playingSinceMs = 0;
+    stillField.endIdleTracking();
   }
 }
 
@@ -698,15 +702,16 @@ let prevHidden;
 
 /** @param {ReturnType<typeof uiChrome.getState>} state */
 function renderChrome(state) {
-  const hidden = state.hidden;
+  const { hidden, night } = state;
   const focusWasInMain = document.activeElement?.closest('main');
   const hiding = prevHidden === false && hidden;
   const restoring = prevHidden === true && !hidden;
   prevHidden = hidden;
-  document.documentElement.setAttribute('data-ui-chrome', hidden ? 'hidden' : 'visible');
+  document.documentElement.setAttribute('data-ui-chrome', night ? 'night' : hidden ? 'hidden' : 'visible');
+  els.nightToggle.textContent = night ? 'Exit Night mode' : 'Night mode';
+  stillField.setNightFieldSuppressed(night);
 
-  // Floating restore is the only way back; keep it correctly labelled and
-  // out of the tab order while chrome is visible.
+  // Show controls restores the full interface from immersion.
   if (els.chromeToggle) {
     const label = 'Show controls';
     els.chromeToggle.setAttribute('aria-label', label);
@@ -716,8 +721,9 @@ function renderChrome(state) {
     if (!els.chromeToggle.querySelector('.chrome-toggle-text')) {
       els.chromeToggle.innerHTML = SHOW_CONTROLS_HTML;
     }
-    els.chromeToggle.tabIndex = hidden ? 0 : -1;
-    els.chromeToggle.setAttribute('aria-hidden', hidden ? 'false' : 'true');
+    els.chromeToggle.hidden = night;
+    els.chromeToggle.tabIndex = hidden && !night ? 0 : -1;
+    els.chromeToggle.setAttribute('aria-hidden', hidden && !night ? 'false' : 'true');
   }
 
   if (els.minimisedChrome) {
@@ -953,11 +959,28 @@ function bindEvents() {
     els.chromeToggle.addEventListener('click', () => uiChrome.setHidden(false));
   }
 
-  // Escape always restores chrome when hidden — desktop / keyboard safety net.
+  els.nightToggle.addEventListener('click', () => uiChrome.toggleNight());
+
+  // Capture actual input before the corresponding control or overlay acts.
+  // Scrolling via touch, wheel and keyboard is covered by those input events.
+  const noteUserActivity = event => {
+    if (event.isTrusted) stillField.noteActivity();
+  };
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'click', 'input']) {
+    window.addEventListener(type, noteUserActivity, { capture: true, passive: true });
+  }
+
+  // Escape leaves Night first, then restores the full controls from immersion.
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && uiChrome.isHidden()) {
       e.preventDefault();
-      uiChrome.setHidden(false);
+      if (uiChrome.getState().night) {
+        const focusWasInNightControls = els.minimisedChrome.contains(document.activeElement);
+        uiChrome.toggleNight();
+        if (focusWasInNightControls) els.nightToggle.focus({ preventScroll: true });
+      } else {
+        uiChrome.setHidden(false);
+      }
     }
   });
 

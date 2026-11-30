@@ -702,7 +702,8 @@ body {
   }
 }
 
-html[data-ui-chrome="hidden"] .nerd-hud {
+html:is([data-ui-chrome="hidden"], [data-ui-chrome="night"]) .nerd-hud,
+.nerd-hud[data-idle] {
   visibility: hidden;
 }
 
@@ -1816,7 +1817,7 @@ html[data-ui-chrome="hidden"] .ui-chrome-toggle {
 }
 
 /* Lock document scrolling in immersion while keeping the reading position. */
-html[data-ui-chrome="hidden"] {
+html:is([data-ui-chrome="hidden"], [data-ui-chrome="night"]) {
   overflow-y: hidden;
   overscroll-behavior-y: none;
 }
@@ -1837,9 +1838,9 @@ html[data-ui-chrome="hidden"] footer {
   }
 }
 
-html:not([data-ui-chrome="hidden"]) header,
-html:not([data-ui-chrome="hidden"]) main,
-html:not([data-ui-chrome="hidden"]) footer {
+html[data-ui-chrome="visible"] header,
+html[data-ui-chrome="visible"] main,
+html[data-ui-chrome="visible"] footer {
   opacity: 1;
   visibility: visible;
   /* Restore visibility immediately so focus can return during the fade. */
@@ -1874,9 +1875,9 @@ html:not([data-ui-chrome="hidden"]) footer {
   html[data-ui-chrome="hidden"] header,
   html[data-ui-chrome="hidden"] main,
   html[data-ui-chrome="hidden"] footer,
-  html:not([data-ui-chrome="hidden"]) header,
-  html:not([data-ui-chrome="hidden"]) main,
-  html:not([data-ui-chrome="hidden"]) footer,
+  html[data-ui-chrome="visible"] header,
+  html[data-ui-chrome="visible"] main,
+  html[data-ui-chrome="visible"] footer,
   html[data-ui-chrome="hidden"] .minimised-chrome,
   html[data-ui-chrome="hidden"] .ui-chrome-toggle {
     transition: none;
@@ -1919,7 +1920,7 @@ html:not([data-ui-chrome="hidden"]) footer {
 }
 
 @media (521px <= width <= 734px) {
-  html:not([data-ui-chrome="hidden"]) #offlineUpdate {
+  html[data-ui-chrome="visible"] #offlineUpdate {
     /* Keep a row above the title, to the right of the floating Stats panel. */
     position: static;
     order: -1;
@@ -1929,7 +1930,7 @@ html:not([data-ui-chrome="hidden"]) footer {
 }
 
 @media (max-width: 520px) {
-  html:not([data-ui-chrome="hidden"]) #offlineUpdate {
+  html[data-ui-chrome="visible"] #offlineUpdate {
     /* Sit below the mobile Stats card without covering its controls. */
     position: static;
     order: -1;
@@ -1942,4 +1943,59 @@ html:not([data-ui-chrome="hidden"]) footer {
     inset-inline: 12px auto;
     max-width: calc(100% - 210px);
   }
+}
+
+
+.night-toggle {
+  min-height: 48px;
+  padding-inline: 14px;
+  border: 1px solid var(--chrome-toggle-border);
+  border-radius: 999px;
+  background: var(--chrome-toggle-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+html[data-ui-chrome="night"],
+html[data-ui-chrome="night"] body {
+  background: #000;
+}
+
+html[data-ui-chrome="night"] :is(header, main, footer) {
+  visibility: hidden;
+}
+
+html[data-ui-chrome="night"] :is(.still-texture, #offlineUpdate, #uiChromeToggle) {
+  display: none;
+}
+
+html[data-ui-chrome="night"] .minimised-chrome {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition: none;
+}
+
+html[data-ui-chrome="night"] :is(.minimised-play, .minimised-status-card, .night-toggle) {
+  background: #101010;
+  border: 1px solid #333;
+  color: #888;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+html[data-ui-chrome="night"] .minimised-play {
+  width: 64px;
+  height: 44px;
+  border-radius: 999px;
+}
+
+html[data-ui-chrome="night"] .minimised-status {
+  color: inherit;
+}
+
+html[data-ui-chrome="night"] button:focus-visible {
+  outline-color: #888;
 }

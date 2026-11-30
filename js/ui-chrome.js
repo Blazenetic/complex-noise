@@ -12,13 +12,14 @@ import { write, readBool } from './storage.js';
 
 let chromeHidden = readBool(STORAGE_KEYS.uiChromeHidden, DEFAULTS.uiChromeHidden);
 
+let night = false;
 const listeners = new Set();
 
 /**
- * @returns {{hidden: boolean}}
+ * @returns {{hidden: boolean, night: boolean}}
  */
 export function getState() {
-  return { hidden: chromeHidden };
+  return { hidden: chromeHidden, night };
 }
 
 /**
@@ -47,6 +48,7 @@ export function isHidden() {
  * @param {boolean} hidden
  */
 export function setHidden(hidden) {
+  night = false;
   chromeHidden = Boolean(hidden);
   write(STORAGE_KEYS.uiChromeHidden, chromeHidden);
   emit();
@@ -55,4 +57,11 @@ export function setHidden(hidden) {
 /** Flip between visible and hidden chrome. */
 export function toggle() {
   setHidden(!chromeHidden);
+}
+
+/** Enter or leave Night from the minimised controls for this page session. */
+export function toggleNight() {
+  if (!chromeHidden) return;
+  night = !night;
+  emit();
 }

@@ -273,7 +273,9 @@ Several tests exist because a plausible-looking refactor broke playback in a way
 > **Blazenetic:** Good.  
 > **Arty:** …I ran it a third time. Just in case.
 
-CI runs the suite and ESLint on every pull request (with a gate that correctly skips pure documentation changes without deadlocking the merge). If your environment ships a pre-provisioned Chromium, point the suite at it with `PLAYWRIGHT_CHROMIUM_PATH=...`.
+CI runs the suite, ESLint and the Pages packaging check on code pull requests. The required check still reports on documentation-only changes. A push to `main` that changes `docs/architecture-map.html` runs the full suite because Pages serves that map. If your environment has Chromium installed, point the suite at it with `PLAYWRIGHT_CHROMIUM_PATH=...`.
+
+After green tests on a push or manual CI run on `main`, **Package GitHub Pages** builds a trimmed `_site` artifact from the tested commit. **Deploy GitHub Pages** publishes it if there are no newer site changes on `main`. Add required runtime files outside `css/`, `js/` and `icons/` to `SITE_FILES` in [the packaging script](scripts/package-pages.py). A `[skip ci]` push to `main` skips deployment as well. A manual CI run on `main` can test and deploy the current tip.
 
 ---
 

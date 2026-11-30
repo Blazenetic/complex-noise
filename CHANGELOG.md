@@ -7,6 +7,10 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/), with 
 **Documents**  
 [Live demo](https://blazenetic.github.io/complex-noise/) · [Meet the Lab](docs/meet-the-lab.md) · [History](docs/history.md) · [Teachings & Learnings](docs/teachings-and-learnings.md) · [Blame](docs/blame.md) · [Contributing](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) · [Info Layer](docs/info-layer.md) · [All docs](docs/)
 
+## Pages delivery — 1 December 2026
+
+- Publish only the app and the architecture map from green CI. Rendered docs, screenshots and tests are no longer served.
+
 ---
 
 ## Timer status — 12 November 2026

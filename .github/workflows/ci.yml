@@ -4,11 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
-# Superseded PR runs can be cancelled. Each main push gets a separate group
-# because GitHub can replace a pending run even with cancellation disabled.
+# Superseded PR runs can be cancelled. Pushes and manual runs have separate
+# groups because GitHub can replace a pending run even with cancellation disabled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -36,7 +37,7 @@ jobs:
       code: ${{ steps.decide.outputs.code }}
       reason: ${{ steps.decide.outputs.reason }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The diff needs both sides of the comparison. Actions checks out a
           # single commit by default, and diffing against a base that was never
@@ -66,6 +67,10 @@ jobs:
             echo "### $2" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            decide true "Running everything: manually dispatched."
+          fi
 
           # --- Opt-out 1: a `skip-ci` label on the pull request ---------------
           # GitHub's own skip handling reads commit messages only, so a label is
@@ -125,6 +130,11 @@ jobs:
           CODE=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
+            # The hosted map needs a fresh artifact when it changes on main.
+            if [ "$EVENT" = "push" ] && [ "$file" = "docs/architecture-map.html" ]; then
+              CODE=true
+              break
+            fi
             case "$file" in
               docs/*|*.md|LICENSE|.gitignore) ;;
               *) CODE=true; break ;;
@@ -143,15 +153,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Test Pages packaging
+        run: |
+          python3 -B scripts/test-package-pages.py
+          python3 scripts/package-pages.py . "$RUNNER_TEMP/test-site"
 
       # Keep the browser cache paired with the exact Playwright version selected
       # by package-lock.json whenever the lockfile is updated.
@@ -161,7 +176,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -224,3 +239,61 @@ jobs:
             exit 1
           fi
           echo "Browser smoke tests passed."
+
+  package-pages:
+    name: Package GitHub Pages
+    needs: [test, ci]
+    # CI can report success for an intentional skip. Require the browser job
+    # itself to have passed before publishing an artifact.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.test.result == 'success' && needs.ci.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Stage and validate the site
+        run: python3 scripts/package-pages.py . _site
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: package-pages
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.package-pages.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check whether main has newer site content
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          comparison="$RUNNER_TEMP/pages-comparison.json"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main?per_page=1&page=1" > "$comparison"
+          decision=$(python3 scripts/package-pages.py --compare "$comparison")
+          jq -r '"deploy=\(.deploy)"' <<< "$decision" >> "$GITHUB_OUTPUT"
+          jq -r '.reason' <<< "$decision" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy the validated artifact
+        id: deployment
+        if: steps.freshness.outputs.deploy == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

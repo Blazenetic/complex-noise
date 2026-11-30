@@ -367,6 +367,12 @@ function cancelPendingTypeSwitch() {
  * @returns {Promise<void>} rejects if the AudioContext cannot be created/resumed
  */
 export async function play() {
+  // Request playback focus only when the user chooses Play.
+  try {
+    const session = navigator.audioSession;
+    if (session && session.type !== 'playback') session.type = 'playback';
+  } catch (err) { /* playback can continue without audio-session support */ }
+
   // Repeated play preserves the loop and deadline while the context can resume.
   if (isPlaying) {
     checkTimerDeadline();

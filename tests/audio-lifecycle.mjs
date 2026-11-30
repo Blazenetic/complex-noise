@@ -125,6 +125,28 @@ async function freshAudio() {
   return audio;
 }
 
+test('explicit Play sets the audio session type before resuming', async () => {
+  const session = { type: 'auto' };
+  Object.defineProperty(navigator, 'audioSession', { configurable: true, value: session });
+  const audio = await freshAudio();
+  let typeAtResume;
+  window.AudioContext = class extends FakeContext {
+    resume() {
+      typeAtResume = session.type;
+      return super.resume();
+    }
+  };
+  try {
+    assert.equal(session.type, 'auto', 'loading the module must leave the audio session alone');
+    await audio.play();
+    assert.equal(typeAtResume, 'playback');
+    assert.equal(audio.getIsPlaying(), true);
+  } finally {
+    audio.stop(false);
+    delete navigator.audioSession;
+  }
+});
+
 for (const fault of ['createGain', 'createAnalyser', 'createBiquadFilter', 'connect(destination)']) {
   test(`graph setup rolls back a one-shot ${fault} failure and retries`, async () => {
     const audio = await freshAudio();

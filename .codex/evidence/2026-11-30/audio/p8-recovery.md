@@ -42,11 +42,10 @@ and bounds the absolute deadline using wall-clock reads around each sample.
 These bounds accommodate browser clock granularity around the read and still
 detect a reset to a full duration after recovery.
 
-Both focused recovery cases passed five repeats in Chromium and five repeats
-in Firefox. The Firefox run used an extracted checkout with the browser
-launcher changed locally from Chromium to Firefox and the Chromium-specific
-launch options removed. The repository launcher and CI configuration were
-outside A3's write scope.
+Before Q4 added browser selection, both focused recovery cases passed five
+repeats in Chromium and five in Firefox. That historical Firefox run used an
+extracted checkout with Firefox selected locally and the Chromium launch flags
+removed. Use the Q4 command below for current runs.
 
 ## Review follow-up
 
@@ -67,6 +66,21 @@ The Firefox quarantine was removed. With Q4 on main, use
 `BROWSER=firefox node tests/run.mjs --filter=recovery --repeat=5`. Both audio
 recovery cases passed all five repeats with four workers. The existing storage
 case selected by the same filter also passed five repeats.
+
+## Overdue retry and wake lock
+
+The next follow-up rebases onto `2e288f5`. The new lifecycle regression
+advances only the wall clock by 61 s, then delivers the native running event
+before the overdue backoff callback. The prior code left playback stopped.
+The follow-up confirms a moving clock, preserves the deadline and ramps the
+same source from zero over 200 ms. A separate regression delivers a wake lock
+after interruption and verifies release until playback is confirmed again.
+
+The matched p8 result still shows one source start and two resume calls in
+the hung-resume case. W1's WebKit run used the pre-A3 timer assertion, which
+could capture a zero countdown before initial Play completed. On A3's
+round-two head, both cases passed in Ubuntu WebKit with the updated assertion.
+The cases remain enabled on all three engines.
 
 ## Acceptance boundary
 

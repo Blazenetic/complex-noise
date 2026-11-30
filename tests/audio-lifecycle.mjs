@@ -545,7 +545,7 @@ test('pageshow confirms a stalled clock twice and tries suspend and resume befor
 async function waitForPassive(t, audio) {
   const end = Date.now() + 61_000;
   while (audio.getIsPlaying() && Date.now() < end) await tick(t, 500);
-  assert.equal(audio.getState().status, 'Tap to resume noise');
+  assert.equal(audio.getState().status, 'Interrupted · press Play to resume');
   assert.equal(audio.getIsPlaying(), false);
 }
 
@@ -567,6 +567,33 @@ test('a 20 second interruption can end naturally without resetting the sleep tim
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
 });
 
+test('a running event delivered before an overdue retry still resumes the session', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(1);
+  await playWithMockClock(audio, t);
+  const deadline = Date.now() + audio.getTimerRemainingMs();
+  const context = instance;
+  deferResume = true;
+  context.changeState('interrupted');
+  await tick(t, 1500);
+  assert.equal(context.resumeCalls, 2);
+
+  // The device slept through the backoff. Deliver the native event first.
+  t.mock.timers.setTime(Date.now() + 61_000);
+  context.fixedTime = 1;
+  context.changeState('running');
+  context.fixedTime = 2;
+  await tick(t, 32);
+
+  assert.equal(audio.getIsPlaying(), true);
+  assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
+  assert.equal(context.sources.length, 1);
+  assert.equal(context.resumeCalls, 2);
+  assert.deepEqual(context.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2.2]]);
+});
+
 test('passive recovery keeps the muted graph and deadline, releases the wake lock, and never polls', async t => {
   const audio = await freshAudio();
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
@@ -584,6 +611,7 @@ test('passive recovery keeps the muted graph and deadline, releases the wake loc
   const old = instance;
   deferResume = true;
   old.changeState('interrupted');
+  assert.equal(releases, 1, 'muting releases the wake lock immediately');
   await waitForPassive(t, audio);
   assert.equal(audio.getAudioContext(), old);
   assert.equal(old.closeCalls, 0);
@@ -595,12 +623,47 @@ test('passive recovery keeps the muted graph and deadline, releases the wake loc
   await tick(t);
   assert.equal(old.resumeCalls, resumes);
   assert.equal(audio.getIsPlaying(), false);
-  old.changeState('running');
+  // A page return can observe native audio running before its event is sent.
+  old.state = 'running';
+  window.dispatchEvent(new Event('pageshow'));
+  document.dispatchEvent(new Event('visibilitychange'));
   await tick(t, 32);
   assert.equal(audio.getIsPlaying(), true);
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
   assert.equal(requests, 2);
+  assert.equal(audio.getPlaybackDiagnostics().events.filter(e => e.event === 'recovery-confirmed').length, 1);
   assert.equal(old.sources.length, 1);
+});
+
+test('a wake lock granted after interruption is released until playback recovers', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  let releases = 0;
+  const lock = { release: async () => { releases++; } };
+  const requests = [];
+  Object.defineProperty(navigator, 'wakeLock', {
+    configurable: true, value: { request: () => new Promise(resolve => requests.push(resolve)) },
+  });
+  t.after(() => { delete navigator.wakeLock; });
+  await playWithMockClock(audio, t);
+  deferResume = true;
+  instance.changeState('interrupted');
+  requests[0](lock);
+  await tick(t);
+  assert.equal(releases, 1);
+  assert.equal(requests.length, 1);
+
+  instance.fixedTime = 1;
+  instance.finishResume();
+  await tick(t);
+  instance.fixedTime = 2;
+  await tick(t, 32);
+  assert.equal(audio.getState().status, 'Brown noise playing');
+  assert.equal(requests.length, 2);
+  requests[1](lock);
+  await tick(t);
+  assert.equal(releases, 1);
 });
 
 test('an expired passive deadline stops the retained source and a later Play starts a new session', async t => {
@@ -640,7 +703,7 @@ test('a closed-context retry from passive recovery keeps the original deadline',
   deferResume = false;
   nextContextFault = 'createGain';
   await assert.rejects(audio.play(), /createGain/);
-  assert.equal(audio.getState().status, 'Tap to resume noise');
+  assert.equal(audio.getState().status, 'Interrupted · press Play to resume');
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
   await playWithMockClock(audio, t);
   assert.notEqual(instance, old);

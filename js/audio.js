@@ -99,7 +99,7 @@ const RECOVERY_FADE_S = 0.2;
 const RECOVERY_CAPTURE = { capture: true };
 const NON_ACTIVATING_KEYS = new Set(['Escape', 'Alt', 'AltGraph', 'Control', 'Meta', 'Shift',
   'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol', 'SymbolLock']);
-const RESUME_STATUS = 'Tap to resume noise';
+const RESUME_STATUS = 'Interrupted · press Play to resume';
 const INTERRUPTED_STATUS = 'Audio interrupted · trying to resume';
 const playbackEvents = [];
 const PLAYBACK_EVENT_LIMIT = 32;
@@ -142,7 +142,7 @@ function handleContextState() {
   const state = audioCtx?.state;
   if (pendingPlay) return;
   if (recovery?.phase === 'passive') {
-    if (state === 'running' && sourceNode && !recovery.controller) runPassiveReturn(recovery);
+    if (state === 'running') checkPassiveReturn(recovery);
     else if (state !== 'running') {
       recovery.controller?.abort();
       recovery.controller = null;
@@ -172,6 +172,7 @@ function noteInterruption(job) {
     job.interrupted = true;
     cancelPendingTypeSwitch();
     if (audioCtx && audioCtx.state !== 'closed') rampEnvelope(0, 0);
+    releaseWakeLock();
   }
   if (!job.gestureUsed) {
     document.addEventListener('pointerdown', recoverFromGesture, RECOVERY_CAPTURE);
@@ -216,11 +217,13 @@ function enterPassiveRecovery(job) {
   job.controller?.abort();
   job.controller = null;
   job.phase = 'passive';
+  job.interrupted = true;
   if (audioCtx && audioCtx.state !== 'closed') rampEnvelope(0, 0);
   removeRecoveryGesture();
   isPlaying = false;
   releaseWakeLock();
   setStatus(RESUME_STATUS);
+  checkPassiveReturn(job);
 }
 
 function confirmRecovery(job) {
@@ -266,6 +269,12 @@ async function runRecovery(job) {
     const backoff = RECOVERY_BACKOFF_MS[Math.min(job.retries++, RECOVERY_BACKOFF_MS.length - 1)];
     job.phase = 'waiting';
     job.timer = setTimeout(() => runRecovery(job), Math.min(backoff, remaining));
+  }
+}
+
+function checkPassiveReturn(job) {
+  if (recovery === job && audioCtx?.state === 'running' && sourceNode && !job.controller) {
+    runPassiveReturn(job);
   }
 }
 
@@ -843,7 +852,6 @@ export async function play() {
     if (signal.aborted) return;
     if (job) {
       recovery = job;
-      job.interrupted = true;
       job.controller = null;
       enterPassiveRecovery(job);
     } else {
@@ -1146,8 +1154,8 @@ async function requestWakeLock() {
     wakeLockPending = false;
   }
 
-  // Playback may have stopped while the request was in flight.
-  if (!isPlaying) {
+  // Playback may have stopped or been muted while the request was in flight.
+  if (!isPlaying || recovery?.interrupted || pendingPlay?.job?.interrupted) {
     Promise.resolve(lock.release()).catch(() => {});
     return;
   }
@@ -1171,7 +1179,12 @@ function releaseWakeLock() {
 
 function handlePageReturn() {
   checkTimerDeadline(true);
-  if (pendingPlay || !isPlaying) return;
+  if (pendingPlay) return;
+  if (recovery?.phase === 'passive') {
+    checkPassiveReturn(recovery);
+    return;
+  }
+  if (!isPlaying) return;
   if (!recovery) beginRecovery();
   else if (recovery.phase === 'waiting') runRecovery(recovery);
   if (!recovery?.interrupted && document.visibilityState === 'visible') requestWakeLock();

@@ -79,16 +79,18 @@ zero over 200 ms, including returns on the original context.
 
 Active recovery lasts about a minute. Retry delays are 500 ms, 1 s, 2 s, 4 s
 and then 8 s. A page return can bring a scheduled retry forward. One trusted
-pointer or activating key can supersede a pending resume. Stop cancels all
-pending work and uses the normal fade if the context is running.
+pointer or activating key can supersede a pending resume. Muting playback
+releases the wake lock immediately. Stop cancels all pending work and uses
+the normal fade if the context is running.
 
-After the active phase, **Tap to resume noise** means the engine has released
-the wake lock and is keeping the existing source muted. It waits for a native
-state change without polling. If the OS returns the context to running, the
-engine verifies the clock and fades in before reporting playback and requesting
-the wake lock again. Manual Play also retries the retained session. The old
-sleep deadline holds during either recovery path. Stop or deadline expiry
-ends that session. Play after expiry starts a new one.
+After the active phase, **Interrupted · press Play to resume** means the
+engine is keeping the existing source muted. It can detect native playback on
+entering the passive phase, on a state change or on a page return. Each of
+these signals can trigger one clock check. When playback returns, the engine
+fades in before reporting playback and requesting the wake lock again. Manual
+Play also retries the retained session. The original sleep deadline holds
+during either recovery path. Stop or deadline expiry ends that session.
+Play after expiry starts a new one.
 
 The matched p8 probe uses a simulated interruption and a hung resume in
 Chromium. A real alarm, call or Bluetooth route change still needs a device

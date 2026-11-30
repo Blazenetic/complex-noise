@@ -100,6 +100,7 @@ const els = {
   diagnosticsCopy: document.getElementById('diagnosticsCopy'),
   diagnosticsClear: document.getElementById('diagnosticsClear'),
   diagnosticsFeedback: document.getElementById('diagnosticsFeedback'),
+  diagnosticsReport: document.getElementById('diagnosticsReport'),
   /** Floating restore button — only visible when chrome is hidden. */
   chromeToggle: document.getElementById('uiChromeToggle'),
   /** Dedicated minimise action button inside the Still Field card. */
@@ -1138,22 +1139,22 @@ function boot() {
   };
 }
 
-function renderDiagnostics({ enabled, entryCount, copyStatus }) {
+function renderDiagnostics({ enabled, entryCount, savedLocally, feedback, fallbackReport }) {
   els.diagnosticsToggle.setAttribute('aria-checked', String(enabled));
   els.diagnosticsMark.disabled = !enabled;
   els.diagnosticsCopy.disabled = entryCount === 0;
   els.diagnosticsClear.disabled = entryCount === 0;
   const noun = entryCount === 1 ? 'event' : 'events';
-  setText(els.diagnosticsCount, `${entryCount} ${noun} saved on this device`);
+  const storage = savedLocally ? 'saved on this device' : 'kept in memory only';
+  setText(els.diagnosticsCount, `${entryCount} ${noun} ${storage}`);
 
-  const feedback = copyStatus === 'copied' ? 'Report copied'
-    : copyStatus === 'failed' ? 'Could not copy the report' : '';
-  const hidden = feedback === '';
-  if (els.diagnosticsFeedback.hidden !== hidden) {
-    els.diagnosticsFeedback.hidden = hidden;
+  const showReport = fallbackReport !== '';
+  if (els.diagnosticsFeedback.textContent !== feedback || els.diagnosticsReport.hidden === showReport) {
     scheduleKeepOutMeasure();
   }
   setText(els.diagnosticsFeedback, feedback);
+  els.diagnosticsReport.hidden = !showReport;
+  if (els.diagnosticsReport.value !== fallbackReport) els.diagnosticsReport.value = fallbackReport;
 }
 
 function renderOfflineUpdate() {

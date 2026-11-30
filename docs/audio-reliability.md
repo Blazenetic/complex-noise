@@ -231,19 +231,32 @@ to show a notification, and Complex Noise uses Web Audio alone.
 ## Capture useful evidence next time
 
 Open **Lab → Diagnostics** and turn on **Record playback events** before a
-session. Use **Heard a cutout** to mark its position in the current 12-second
-loop. **Copy report** puts the report on the clipboard, and **Clear** removes
-the saved entries. Recording is off by default. When enabled, up to 500
-entries are kept on the current device, including across reloads. The app
-makes no network requests with the report and captures no microphone data.
-Each tab keeps its own report while open. If several tabs are recording, the
-most recent save is the report restored on reload.
+session. By default, recording is off. Press **Heard a cutout** when you
+notice a gap. The loop position is measured at the button press, so make a
+few marks across separate cutouts to see whether they cluster in the current
+12-second loop. **Copy report** uses the clipboard or opens selectable text.
+**Clear** empties the logs. Clear and recording changes apply across open tabs.
+While recording in multiple tabs, each tab captures its own events and the
+latest save for each log is restored on reload.
 
-The report includes page lifecycle and audio recovery events. During
-playback it compares the audio and performance clocks every five seconds.
-It also records underruns when the browser exposes Web Audio playback
-statistics. Clock movement measures graph progress. Verifying continuous
-speaker or headphone output still needs a listening check.
+The important-event log holds 1,200 entries, enough for a 12-hour night with
+fewer than 100 lifecycle, transport or cutout events per hour. Heartbeats
+have a separate 512-entry log and never displace those events. During playback
+the app compares the audio and performance clocks every five seconds. It
+retains a sample about every five minutes (about 144 in 12 hours) and whenever
+the clocks differ by at least 250 ms over a sample or a native underrun counter
+changes. Frequent anomalies can shorten the heartbeat history. Heartbeat
+writes are batched at most once per minute during ordinary playback, with
+pending records flushed when the page is hidden, frozen or leaving. Cutout
+marks are saved immediately.
+
+The report stays on the device. When storage is blocked, records stay in
+memory for that page session. The app never uploads a report or captures
+microphone data. The timestamps can reveal when you were asleep. The log
+contains app and audio measurements and no other personal information.
+
+Clock movement measures graph progress. Verifying continuous speaker or
+headphone output still needs a listening check.
 
 The console's `getPlaybackDiagnostics()` snapshot continues to show the most
 recent 32 transport events from the current page, plus context state, sample

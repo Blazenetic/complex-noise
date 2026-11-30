@@ -1,10 +1,14 @@
 import { NOISE_TYPES, STORAGE_KEYS } from './constants.js';
-import { read, readBool, write } from './storage.js';
+import { hasLocalStorage, read, readBool, write } from './storage.js';
 
-const ENTRY_LIMIT = 500;
-const MAX_STORED_LENGTH = 256_000;
+const IMPORTANT_LIMIT = 1200;
+const HEARTBEAT_LIMIT = 512;
+const MAX_STORED_LENGTH = 384_000;
 const HEARTBEAT_MS = 5000;
-const SAVE_DELAY_MS = 1000;
+const CLOCK_GAP_MS = 250;
+const SPARSE_SAMPLE_MS = 5 * 60_000;
+const HEARTBEAT_SAVE_MS = 60_000;
+const IMPORTANT_SAVE_MS = 1000;
 const AUDIO_EVENTS = new Set([
   'context-state', 'recovery-active', 'recovery-passive', 'recovery-confirmed',
   'context-created', 'resume-request',
@@ -37,39 +41,55 @@ function cleanEntry(record) {
   return entry;
 }
 
-function restoreEntries() {
-  const raw = read(STORAGE_KEYS.diagnosticsEntries);
-  if (raw === null) return [];
-  let entries = [];
-  if (raw.length <= MAX_STORED_LENGTH) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) entries = parsed.slice(-ENTRY_LIMIT).map(cleanEntry).filter(Boolean);
-    } catch {
-      // A corrupt log must not stop app boot.
-    }
+function restoreEntries(key, generation, limit, heartbeatOnly) {
+  const raw = read(key);
+  if (raw === null || raw.length > MAX_STORED_LENGTH) return [];
+  try {
+    const saved = JSON.parse(raw);
+    const entries = Array.isArray(saved) && !generation
+      ? saved
+      : saved?.generation === generation ? saved.entries : null;
+    if (!Array.isArray(entries)) return [];
+    return entries.map(cleanEntry)
+      .filter(entry => entry && (entry.event === 'heartbeat') === heartbeatOnly)
+      .slice(-limit);
+  } catch {
+    // A corrupt log must not stop app boot.
+    return [];
   }
-  const cleaned = JSON.stringify(entries);
-  if (raw !== cleaned) write(STORAGE_KEYS.diagnosticsEntries, cleaned);
-  return entries;
 }
 
 /** Initialize the page's opt-in diagnostics state. Call once at app boot. */
 export function initDiagnostics(audio) {
-  let enabled = readBool(STORAGE_KEYS.diagnosticsEnabled, false);
-  const entries = restoreEntries();
+  const { diagnosticsEnabled, diagnosticsReset, diagnosticsEntries, diagnosticsHeartbeats } = STORAGE_KEYS;
+  let enabled = readBool(diagnosticsEnabled, false);
+  let generation = read(diagnosticsReset) ?? '';
+  const important = {
+    key: diagnosticsEntries, entries: restoreEntries(diagnosticsEntries, generation, IMPORTANT_LIMIT, false),
+    limit: IMPORTANT_LIMIT, delay: IMPORTANT_SAVE_MS, saveId: null, persisted: hasLocalStorage(),
+  };
+  const heartbeats = {
+    key: diagnosticsHeartbeats, entries: restoreEntries(diagnosticsHeartbeats, generation, HEARTBEAT_LIMIT, true),
+    limit: HEARTBEAT_LIMIT, delay: HEARTBEAT_SAVE_MS, saveId: null, persisted: hasLocalStorage(),
+  };
+  const rings = [important, heartbeats];
   const listeners = new Set();
-  let copyStatus = 'idle';
+  let feedback = '';
+  let copyAgain = false;
+  let fallbackReport = '';
   let copyRequest = 0;
   let heartbeatId = null;
   let baseline = null;
-  let saveId = null;
+  let lastSparseSample = -Infinity;
   let capture = null;
   let unsubscribeAudio = null;
   let unsubscribeEvents = null;
 
   function getState() {
-    return { enabled, entryCount: entries.length, copyStatus };
+    return {
+      enabled, entryCount: important.entries.length + heartbeats.entries.length,
+      savedLocally: rings.every(ring => ring.persisted), feedback, fallbackReport,
+    };
   }
 
   function emit() {
@@ -89,44 +109,85 @@ export function initDiagnostics(audio) {
     return () => listeners.delete(fn);
   }
 
-  function flushEntries() {
-    if (saveId === null) return;
-    clearTimeout(saveId);
-    saveId = null;
-    write(STORAGE_KEYS.diagnosticsEntries, JSON.stringify(entries));
+  function cancelSave(ring) {
+    if (ring.saveId === null) return;
+    clearTimeout(ring.saveId);
+    ring.saveId = null;
   }
 
-  function append(record, flush = false) {
-    if (!enabled) return;
+  function reset(nextGeneration) {
+    generation = nextGeneration;
+    for (const ring of rings) {
+      cancelSave(ring);
+      ring.entries.length = 0;
+    }
+    copyRequest++;
+    feedback = '';
+    fallbackReport = '';
+  }
+
+  function refreshGeneration() {
+    const current = read(diagnosticsReset) ?? '';
+    if (current === generation) return false;
+    reset(current);
+    return true;
+  }
+
+  function persist(ring) {
+    cancelSave(ring);
+    const previous = ring.persisted;
+    ring.persisted = write(ring.key, JSON.stringify({ generation, entries: ring.entries }));
+    return previous !== ring.persisted;
+  }
+
+  function flush(ring) {
+    if (ring.saveId === null) return;
+    // A suspended tab can have a save queued ahead of its storage event. A
+    // separate reset token also makes a racing stale snapshot unreadable.
+    if (refreshGeneration() || persist(ring)) emit();
+  }
+
+  function append(ring, record) {
+    if (!enabled) return false;
     const entry = cleanEntry(record);
-    if (!entry) return;
-    if (entries.length === ENTRY_LIMIT) entries.shift();
-    entries.push(entry);
-    saveId ??= setTimeout(flushEntries, SAVE_DELAY_MS);
-    if (flush) flushEntries();
-    emit();
+    if (!entry) return false;
+    refreshGeneration();
+    if (ring.entries.length === ring.limit) ring.entries.shift();
+    ring.entries.push(entry);
+    ring.saveId ??= setTimeout(() => flush(ring), ring.delay);
+    if (feedback.startsWith('Report copied')) feedback = '';
+    return true;
   }
 
   function handleLifecycle(event) {
     const { type, persisted } = event;
     const visibilityState = document.visibilityState;
-    // The storage module's lifecycle flush may have already run.
-    const flush = type === 'pagehide' || type === 'freeze' ||
-      (type === 'visibilitychange' && visibilityState === 'hidden');
-    append({ event: type, at: Date.now(), visibilityState, persisted }, flush);
+    if (!append(important, { event: type, at: Date.now(), visibilityState, persisted })) return;
+    if (type === 'pagehide' || type === 'freeze' ||
+        (type === 'visibilitychange' && visibilityState === 'hidden')) {
+      for (const ring of rings) flush(ring);
+    }
+    emit();
   }
 
   function handlePlaybackEvent(record) {
     if (!AUDIO_EVENTS.has(record?.event)) return;
-    append({ event: record.event, at: record.at, contextTime: record.contextTime,
-      contextState: record.contextState });
+    if (append(important, record)) emit();
   }
 
   function sampleClock() {
     const context = audio.getAudioContext();
     const contextTime = context?.currentTime;
     if (!Number.isFinite(contextTime)) return null;
-    return { context, contextTime, wallTime: performance.now() };
+    const sample = { context, contextTime, wallTime: performance.now() };
+    try {
+      const stats = context.playbackStats;
+      if (Number.isFinite(stats?.underrunEvents)) sample.underrunEvents = stats.underrunEvents;
+      if (Number.isFinite(stats?.underrunDuration)) sample.underrunDuration = stats.underrunDuration;
+    } catch {
+      // Optional native counters can be unavailable. Keep the clock sample.
+    }
+    return sample;
   }
 
   function heartbeat() {
@@ -134,22 +195,21 @@ export function initDiagnostics(audio) {
     const previous = baseline;
     baseline = sample;
     if (!sample) return;
-    const { context, contextTime, wallTime } = sample;
+    const { context, contextTime, wallTime, underrunEvents, underrunDuration } = sample;
     const entry = { event: 'heartbeat', at: Date.now(), contextTime,
-      contextState: context.state, selectedType: audio.getState().type };
+      contextState: context.state, selectedType: audio.getState().type, underrunEvents, underrunDuration };
+    let anomalous = false;
     if (previous?.context === context) {
       entry.wallElapsedMs = wallTime - previous.wallTime;
       entry.audioElapsedMs = (contextTime - previous.contextTime) * 1000;
       entry.clockDeltaMs = entry.wallElapsedMs - entry.audioElapsedMs;
+      anomalous = Math.abs(entry.clockDeltaMs) >= CLOCK_GAP_MS ||
+        (underrunEvents !== undefined && underrunEvents !== previous.underrunEvents) ||
+        (underrunDuration !== undefined && underrunDuration !== previous.underrunDuration);
     }
-    try {
-      const stats = context.playbackStats;
-      entry.underrunEvents = stats?.underrunEvents;
-      entry.underrunDuration = stats?.underrunDuration;
-    } catch {
-      // Optional native counters can be unavailable. Keep the clock sample.
-    }
-    append(entry);
+    const sparse = wallTime - lastSparseSample >= SPARSE_SAMPLE_MS;
+    if (sparse) lastSparseSample = wallTime;
+    if ((anomalous || sparse) && append(heartbeats, entry)) emit();
   }
 
   function syncHeartbeat({ isPlaying }) {
@@ -177,11 +237,9 @@ export function initDiagnostics(audio) {
     unsubscribeAudio = audio.subscribe(syncHeartbeat);
   }
 
-  function setEnabled(value) {
-    const next = value === true;
+  function changeEnabled(next) {
     if (enabled === next) return;
     enabled = next;
-    write(STORAGE_KEYS.diagnosticsEnabled, enabled);
     if (enabled) {
       startCapture();
     } else {
@@ -192,42 +250,73 @@ export function initDiagnostics(audio) {
       unsubscribeEvents?.();
       unsubscribeAudio = null;
       unsubscribeEvents = null;
-      flushEntries();
+      for (const ring of rings) flush(ring);
     }
     emit();
   }
 
+  function setEnabled(value) {
+    const next = value === true;
+    if (enabled === next) return;
+    write(diagnosticsEnabled, next);
+    changeEnabled(next);
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === null) reset(read(diagnosticsReset) ?? '');
+    else if (event.key === diagnosticsReset && refreshGeneration()) emit();
+    if (event.key === null || event.key === diagnosticsEnabled) {
+      changeEnabled(readBool(diagnosticsEnabled, false));
+      if (event.key === null) emit();
+    }
+  });
+
   function markCutout() {
-    if (!enabled) return;
-    append({ event: 'cutout', at: Date.now(), selectedType: audio.getState().type,
-      loopPosition: audio.getNoiseLoopPosition?.() });
+    const at = Date.now();
+    const context = audio.getAudioContext();
+    if (!append(important, { event: 'cutout', at, selectedType: audio.getState().type,
+      contextTime: context?.currentTime, contextState: context?.state,
+      loopPosition: audio.getNoiseLoopPosition?.() })) return;
+    copyRequest++;
+    const time = new Date(at).toLocaleTimeString('en-GB', { hour12: false });
+    feedback = feedback === `Marked ${time}` ? `Marked again at ${time}` : `Marked ${time}`;
+    flush(important);
+    emit();
   }
 
   async function copyReport() {
+    if (refreshGeneration()) emit();
+    const entries = [...important.entries, ...heartbeats.entries].sort((a, b) => a.at - b.at);
     if (!entries.length) return false;
     const request = ++copyRequest;
+    const report = JSON.stringify({ version: 1, entries }, null, 2);
     let copied = false;
     try {
-      const report = JSON.stringify({ version: 1, entries }, null, 2);
       await navigator.clipboard.writeText(report);
       copied = true;
     } catch {
       // Permission, insecure context or an unsupported clipboard API.
     }
     if (request === copyRequest) {
-      copyStatus = copied ? 'copied' : 'failed';
+      if (copied) {
+        feedback = copyAgain ? 'Report copied again' : 'Report copied';
+        copyAgain = !copyAgain;
+        fallbackReport = '';
+      } else {
+        const instruction = 'Select and copy the report below';
+        feedback = feedback === instruction ? 'Select the report below to try copying again' : instruction;
+        fallbackReport = report;
+      }
       emit();
     }
     return copied;
   }
 
   function clear() {
-    if (saveId !== null) clearTimeout(saveId);
-    saveId = null;
-    entries.length = 0;
-    copyRequest++;
-    copyStatus = 'idle';
-    write(STORAGE_KEYS.diagnosticsEntries, '[]');
+    // The token is authoritative even if an older tab writes its former log.
+    reset(crypto.getRandomValues(new Uint32Array(4)).join('-'));
+    write(diagnosticsReset, generation);
+    for (const ring of rings) persist(ring);
     emit();
   }
 

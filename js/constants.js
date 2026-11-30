@@ -144,4 +144,6 @@ export const STORAGE_KEYS = {
   uiChromeHidden: 'complexNoise_uiChromeHidden',
   diagnosticsEnabled: 'complexNoise_diagnosticsEnabled',
   diagnosticsEntries: 'complexNoise_diagnosticsEntries',
+  diagnosticsHeartbeats: 'complexNoise_diagnosticsHeartbeats',
+  diagnosticsReset: 'complexNoise_diagnosticsReset',
 };

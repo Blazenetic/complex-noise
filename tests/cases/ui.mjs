@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
+import { startBrowserFixture } from '../lib/server.mjs';
 import { assert, assertEqual, clickPlay, storage, until } from '../lib/helpers.mjs';
 
 /** Register the boot browser cases. */
@@ -51,22 +52,26 @@ export function registerBootCases(test) {
 
   test('boot keeps playback disabled until the app is ready', async page => {
     const { promise, resolve } = Promise.withResolvers();
-    await page.route('**/js/app.js', async route => {
-      await promise;
-      await route.continue();
+    const fixture = await startBrowserFixture(page, async path => {
+      if (path === '/js/app.js') await promise;
     });
     try {
-      await page.reload({ waitUntil: 'commit' });
+      await page.goto(fixture.url, { waitUntil: 'commit' });
+      for (const id of ['playBtn', 'minimisedPlayBtn']) {
+        const button = page.locator('#' + id);
+        await button.waitFor({ state: 'attached' });
+        assert(await button.isDisabled(), `${id} must be disabled while loading`);
+      }
       assertEqual(await page.locator('#status').textContent(), 'Loading…', 'loading status');
-      assert(await page.locator('#playBtn').isDisabled(), 'Play must be disabled while loading');
-      assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must be disabled while loading');
+      resolve();
+      await page.waitForLoadState('load');
+      assertEqual(await page.locator('#status').textContent(), 'Ready', 'ready status');
+      assert(await page.locator('#playBtn').isEnabled(), 'Play must be enabled after boot');
+      assert(await page.locator('#minimisedPlayBtn').isEnabled(), 'mini Play must be enabled after boot');
     } finally {
       resolve();
+      await fixture.close();
     }
-    await page.waitForLoadState('load');
-    assertEqual(await page.locator('#status').textContent(), 'Ready', 'ready status');
-    assert(await page.locator('#playBtn').isEnabled(), 'Play must be enabled after boot');
-    assert(await page.locator('#minimisedPlayBtn').isEnabled(), 'mini Play must be enabled after boot');
   });
 
   test('boot reaches Ready without a securitypolicyviolation', async page => {
@@ -112,30 +117,35 @@ export function registerBootCases(test) {
   });
 
   test('boot offers a reload when a dependency fails to load', async page => {
-    await page.route('**/js/constants.js', route => route.fulfill({ status: 503 }));
-    await page.reload();
-    assertEqual(await page.locator('#status').textContent(),
-      'Complex Noise could not start. Reload the page to try again.', 'module failure status');
-    assert(await page.locator('#playBtn').isDisabled(), 'Play must stay disabled after a module failure');
-    assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled after a module failure');
-  }, { expectedPageErrors: ['Failed to load resource: the server responded with a status of 503 (Service Unavailable)'] });
+    await checkBootFailure(page, path => path === '/js/constants.js' ? { status: 503 } : undefined);
+  }, { expectedPageErrors: [
+    'Failed to load resource: the server responded with a status of 503 (Service Unavailable)',
+  ] });
 
   test('boot offers a reload when initialisation throws', async page => {
-    await page.route('**/js/app.js', async route => {
-      const response = await route.fetch();
-      const source = await response.text();
-      await route.fulfill({
-        response,
-        body: source.replace('  measureKeepOuts();\n\n  els.playBtn.disabled',
-          '  throw new Error("injected boot failure");\n\n  els.playBtn.disabled'),
-      });
-    });
-    await page.reload();
-    assertEqual(await page.locator('#status').textContent(),
-      'Complex Noise could not start. Reload the page to try again.', 'initialisation failure status');
-    assert(await page.locator('#playBtn').isDisabled(), 'Play must stay disabled after a boot failure');
-    assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled after a boot failure');
+    await checkBootFailure(page, path => path === '/js/app.js' ? {
+      transform(source) {
+        const marker = '  measureKeepOuts();\n\n  els.playBtn.disabled';
+        assert(source.includes(marker), 'the boot fault injection point must exist');
+        return source.replace(marker,
+          '  throw new Error("injected boot failure");\n\n  els.playBtn.disabled');
+      },
+    } : undefined);
   }, { expectedPageErrors: ['pageerror: injected boot failure'] });
+
+  async function checkBootFailure(page, fault) {
+    const fixture = await startBrowserFixture(page, fault);
+    try {
+      await page.goto(fixture.url);
+      assertEqual(await page.locator('#status').textContent(),
+        'Complex Noise could not start. Reload the page to try again.', 'boot failure status');
+      assert(await page.locator('#playBtn').isDisabled(), 'Play must stay disabled after boot fails');
+      assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled after boot fails');
+      await page.goto('about:blank');
+    } finally {
+      await fixture.close();
+    }
+  }
 
   test('boot keeps playback disabled when opened as a local file', async page => {
     // Chromium reports CORS errors for local module requests. Use a separate
@@ -234,33 +244,39 @@ export function registerBootCases(test) {
         }
       }
     }
-    assertEqual(await page.evaluate(async () => {
-      await window.caches.open('unrelated-test-cache');
-      return Boolean(await navigator.serviceWorker.getRegistration());
-    }), false,
-      'localhost should leave service workers off without an opt-in');
-    await page.goto(new URL('?sw=1', page.url()).href);
-    await page.evaluate(() => {
-      navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
-    });
-    await until(page, () => window.offlineWorkerReady, 5000, 'offline worker must activate');
-    const cached = await page.evaluate(async () => {
-      const names = await window.caches.keys();
-      const name = names.find(cache => cache.startsWith('complex-noise:'));
-      if (!name) throw new Error('Complex Noise cache was not installed');
-      const keys = await (await window.caches.open(name)).keys();
-      return keys.map(key => new URL(key.url).pathname.slice(1)).sort();
-    });
-    assertEqual(cached.join('\n'), expected.sort().join('\n'), 'installed precache inventory');
+    const fixture = await startBrowserFixture(page);
+    try {
+      await page.goto(fixture.url);
+      assertEqual(await page.evaluate(async () => {
+        await window.caches.open('unrelated-test-cache');
+        return Boolean(await navigator.serviceWorker.getRegistration());
+      }), false, 'localhost should leave service workers off without an opt-in');
+      await page.goto(fixture.url + '?sw=1');
+      await waitForActivatedWorker(page);
+      await page.goto(fixture.url + '?sw=1&control=1', { timeout: 10000 });
+      assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+        'the online shell must be controlled before removing the origin');
+      const cached = await page.evaluate(async () => {
+        const names = await window.caches.keys();
+        const prefix = `complex-noise:${(await navigator.serviceWorker.ready).scope}:assets:`;
+        const name = names.find(cache => cache.startsWith(prefix));
+        if (!name) throw new Error('Complex Noise cache was not installed');
+        const keys = await (await window.caches.open(name)).keys();
+        return keys.map(key => new URL(key.url).pathname.slice(1)).sort();
+      });
+      assertEqual(cached.join('\n'), expected.sort().join('\n'), 'installed precache inventory');
 
-    await page.context().setOffline(true);
-    await page.goto(new URL('./?sw=1&offline=1', page.url()).href);
-    assertEqual(await page.locator('#status').textContent(), 'Ready', 'offline boot status');
-    assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'offline page is controlled');
-    await page.click('#playBtn', { force: true });
-    await until(page, () => window.complexNoiseStill.getIsPlaying()
-      && window.complexNoiseStill.getAudioContext().state === 'running', 5000,
-    'offline app must start audio');
+      await fixture.close();
+      await page.goto(fixture.url + '?sw=1&offline=1', { timeout: 10000 });
+      assertEqual(await page.locator('#status').textContent(), 'Ready', 'offline boot status');
+      assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'offline page is controlled');
+      await page.click('#playBtn', { force: true });
+      await until(page, () => window.complexNoiseStill.getIsPlaying()
+        && window.complexNoiseStill.getAudioContext().state === 'running', 5000,
+      'offline app must start audio');
+    } finally {
+      await fixture.close();
+    }
   }, { allowServiceWorkers: true });
 
   test('offline navigation skips the held network response when the shell is cached', async page => {
@@ -280,14 +296,19 @@ export function registerBootCases(test) {
     try {
       const address = `http://127.0.0.1:${server.address().port}/?sw=1`;
       await page.goto(address);
-      await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await waitForActivatedWorker(page);
       await page.goto(address + '&hold=1', { timeout: 10000 });
       assert(!held, 'a cached navigation must never request the held response');
       assertEqual(await page.locator('#status').textContent(), 'Ready', 'cached shell boots');
       assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'worker handled the reload');
     } finally {
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
+      // Stop the client before removing the origin so delayed metadata
+      // requests cannot race fixture teardown.
+      await page.close();
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
     }
   }, { allowServiceWorkers: true });
 
@@ -330,10 +351,7 @@ export function registerBootCases(test) {
         });
       });
       await page.goto(optInUrl);
-      await page.evaluate(() => {
-        navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
-      });
-      await until(page, () => window.offlineWorkerReady, 5000, 'subpath worker must activate');
+      await waitForActivatedWorker(page);
       const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
       assertEqual(scope, appUrl, 'worker scope is relative to the app');
       await page.reload();
@@ -355,33 +373,38 @@ export function registerBootCases(test) {
       assert(await update.isDisabled(), 'updates cannot interrupt playback');
       assert(await page.evaluate(() => window.complexNoiseStill.getIsPlaying()), 'update leaves playback running');
 
-      await page.evaluate(async () => (await import('/complex-noise/js/still-field.js')).setStillFieldNerd(true));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate(async () => {
+        (await import('/complex-noise/js/still-field.js')).setStillFieldNerd(true);
+        const fold = document.querySelector('#nerdFoldBtn');
+        if (fold.getAttribute('aria-expanded') === 'false') fold.click();
+      });
       for (const width of [521, 600, 601, 650, 734]) {
         await page.setViewportSize({ width, height: 844 });
-        const button = await update.boundingBox();
-        const header = await page.locator('header').boundingBox();
-        const hud = await page.locator('#nerdHud').boundingBox();
-        assert(button.x >= hud.x + hud.width && button.x + button.width <= width,
-          `update control fits beside Stats at ${width}px`);
-        assert(button.y + button.height <= header.y, `update control clears the title at ${width}px`);
+        await waitForViewport(page, width);
+        await until(page, width => {
+          const button = document.querySelector('#offlineUpdate').getBoundingClientRect();
+          const header = document.querySelector('header').getBoundingClientRect();
+          const hud = document.querySelector('#nerdHud').getBoundingClientRect();
+          return hud.width > 0 && button.width > 0 && button.left >= hud.right
+            && button.right <= width && button.bottom <= header.top;
+        }, 3000, `update control must clear Stats and the title at ${width}px`, width);
       }
 
-      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('#uiChromeMinimise').evaluate(button => button.click());
       assertEqual(await page.getAttribute('html', 'data-ui-chrome'), 'hidden', 'check immersion layout');
       const restore = page.locator('#uiChromeToggle');
       for (const width of [360, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        const button = await update.boundingBox();
-        const toggle = await restore.boundingBox();
-        assert(button.x + button.width <= toggle.x,
-          `update control ends at ${button.x + button.width}px, Show controls starts at ${toggle.x}px on ${width}px`);
-        assert(await restore.evaluate(element => {
-          const box = element.getBoundingClientRect();
+        await waitForViewport(page, width);
+        await until(page, () => {
+          const button = document.querySelector('#offlineUpdate').getBoundingClientRect();
+          const toggle = document.querySelector('#uiChromeToggle');
+          const box = toggle.getBoundingClientRect();
           const hit = document.elementFromPoint(box.left + 1, box.top + box.height / 2);
-          return hit?.closest('#uiChromeToggle') === element;
-        }), `left edge of Show controls is tappable at ${width}px`);
+          return button.width > 0 && button.right <= box.left && hit?.closest('#uiChromeToggle') === toggle;
+        }, 3000, `the update control must leave Show controls tappable at ${width}px`);
       }
       await restore.click();
       assertEqual(await page.getAttribute('html', 'data-ui-chrome'), 'visible', 'restore the primary controls');
@@ -434,10 +457,31 @@ export function registerBootCases(test) {
       assertEqual(await second.locator('body').textContent(), 'Sibling Pages app', 'sibling navigation passes through');
       assertEqual(await second.evaluate(() => navigator.serviceWorker.controller), null, 'sibling app is uncontrolled');
     } finally {
-      await second.close();
-      await new Promise(resolve => server.close(resolve));
+      await Promise.all([page.close(), second.close()]);
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
     }
   }, { allowServiceWorkers: true });
+}
+
+async function waitForActivatedWorker(page) {
+  await page.evaluate(() => {
+    navigator.serviceWorker.ready.then(registration => {
+      const worker = registration.active;
+      const update = () => { window.fixtureWorkerActivated = worker.state === 'activated'; };
+      worker.addEventListener('statechange', update);
+      update();
+    });
+  });
+  await until(page, () => window.fixtureWorkerActivated === true,
+    10000, 'service worker must finish activating');
+}
+
+async function waitForViewport(page, width) {
+  await until(page, value => window.matchMedia(`(width: ${value}px)`).matches,
+    3000, 'the browser must apply the requested viewport', width);
 }
 
 /** Register the theme and stats browser cases. */
@@ -649,13 +693,7 @@ export function registerMobileCases(test) {
     const stopped = await readClock();
     await page.clock.runFor(500);
     assertEqual(await readClock(), stopped, 'Night should stop rendering');
-    const touch = await page.context().newCDPSession(page);
-    const box = await night.boundingBox();
-    await touch.send('Input.dispatchTouchEvent', {
-      type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-    });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await touch.detach();
+    await night.tap({ force: true });
     assertEqual(await mode(), 'hidden', 'tapping Exit should restore immersion');
     assertEqual(await play.getAttribute('aria-label'), 'Pause noise', 'leaving Night should keep playback running');
     await until(page, value => window.complexNoiseStill.getFieldStats().realClock > value,
@@ -679,7 +717,7 @@ export function registerMobileCases(test) {
     await page.keyboard.press('Escape');
     assertEqual(await mode(), 'visible', 'normal immersion escape should still restore the controls');
     assert(await page.locator('#nerdHud').isVisible(), 'saved Stats should return with the controls');
-  });
+  }, { hasTouch: true });
 
   test('mobile viewport permits browser zoom', async page => {
     const viewport = await page.getAttribute('meta[name="viewport"]', 'content');

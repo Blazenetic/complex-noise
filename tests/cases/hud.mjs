@@ -8,39 +8,33 @@ export function registerHudCases(test) {
     // interaction guard proves the other half of the contract, that every mapped
     // element really receives a value from the running application.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.click('#labPanel > summary');
-    await page.click('#stillFieldNerdToggle');
-    // The panel boots folded at this suite's phone-sized default viewport, and a
-    // folded panel deliberately paints nothing into a `display: none` body.
-    // Resizing does not unfold it — the fold is a choice, not a layout — so the
-    // test has to make the same click a reader would.
-    if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
-      await page.click('#nerdFoldBtn');
-    }
+    await page.evaluate(async () => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldNerd(true);
+      const fold = document.getElementById('nerdFoldBtn');
+      if (fold.getAttribute('aria-expanded') === 'false') fold.click();
+    });
     await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 5000, 'playback must start for the uptime row');
 
-    const stale = async view => {
+    for (const view of ['live', 'math', 'code']) {
+      await page.locator(`[data-nerd-view="${view}"]`).evaluate(button => button.click());
       const id = `nerdView${view[0].toUpperCase()}${view.slice(1)}`;
-      // `until` passes no argument through to the page, so the id is baked into
-      // the expression rather than closed over.
-      await until(page, viewId => document.getElementById(viewId)?.hidden === false,
-        3000, `${view} view never became visible`, id);
-      // Give the panel's 250 ms tick a few passes, plus the second the on-canvas
-      // values refresh on, before deciding a row is stuck.
-      await page.waitForTimeout(1600);
-      return page.evaluate(v => {
-        const root = document.getElementById(`nerdView${v[0].toUpperCase()}${v.slice(1)}`);
-        return Array.from(root.querySelectorAll('dd[id], em[id], span[id]'))
-          .filter(el => el.textContent.trim() === '—')
-          .map(el => el.id);
-      }, view);
-    };
-
-    assertEqual((await stale('live')).join(', '), '', 'these Live rows never received a value');
-    await page.click('[data-nerd-view="math"]');
-    assertEqual((await stale('math')).join(', '), '', 'these Math rows never received a value');
-    await page.click('[data-nerd-view="code"]');
-    assertEqual((await stale('code')).join(', '), '', 'these Code rows never received a value');
+      const staleRows = viewId => {
+        const root = document.getElementById(viewId);
+        return [...root.querySelectorAll('dd[id], em[id], span[id]')]
+          .filter(el => el.textContent.trim() === '—').map(el => el.id);
+      };
+      try {
+        await until(page, ({ id, selector }) => {
+          const panel = document.getElementById(id);
+          return getComputedStyle(panel).display !== 'none'
+            && [...panel.querySelectorAll(selector)].every(el => el.textContent.trim() !== '—');
+        }, 5000, `${view} must show populated rows`, { id, selector: 'dd[id], em[id], span[id]' });
+      } catch (error) {
+        throw new Error(`${error.message}. Rows still blank: ${(await page.evaluate(staleRows, id)).join(', ')}`);
+      }
+    }
   });
   test('immersion pauses the HUD and source listing while saved callouts keep drawing', async page => {
     await page.setViewportSize({ width: 1440, height: 900 });

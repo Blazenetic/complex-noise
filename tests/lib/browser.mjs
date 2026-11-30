@@ -44,22 +44,24 @@ async function runBrowserCase(browser, origin, rendererSeed, entry) {
   try {
     context = await browser.newContext({
       viewport: { width: 390, height: 844 },
+      hasTouch: entry.hasTouch,
       // Route-based cases must see network requests even after a reload.
       serviceWorkers: entry.allowServiceWorkers ? 'allow' : 'block',
     });
     const page = await context.newPage();
     page.errors = pageErrors;
+    page.settleConsoleErrors = () => Promise.all(pendingConsoleErrors);
     page.on('console', message => {
       if (message.type() !== 'error') return;
       const text = message.text();
       const index = pageErrors.push(text) - 1;
       const arg = message.args().at(-1);
-      // Firefox can render an Error argument as just "Error". Read its stack
-      // from the argument so exact-message checks can still verify it.
-      if (arg && /(?:^| )Error$/.test(text)) {
+      // DevTools clients can render Error arguments without their stack.
+      const start = text.lastIndexOf(' Error');
+      if (arg && start >= 0 && /^ Error(?::|$)/.test(text.slice(start))) {
         const readStack = arg.evaluate(value => value instanceof Error ? value.stack : null)
           .then(stack => {
-            if (stack) pageErrors[index] = text.slice(0, -'Error'.length) + stack;
+            if (stack) pageErrors[index] = text.slice(0, start + 1) + stack;
           }).catch(() => { /* Keep the original error text if the page navigated. */ });
         pendingConsoleErrors.push(readStack);
       }

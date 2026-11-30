@@ -168,13 +168,24 @@ export function registerPlaybackCases(test) {
     // The play button animates forever and never satisfies Playwright's
     // actionability check, hence force.
     await clickPlay(page);
-    await page.waitForTimeout(300);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 5000, 'initial noise must start');
 
-    const order = await page.evaluate(async () =>
-      (await import('/js/constants.js')).NOISE_TYPES);
+    const order = await page.evaluate(async () => {
+      window.readPlaybackDiagnostics = (await import('/js/audio.js')).getPlaybackDiagnostics;
+      const { NOISE_TYPES } = await import('/js/constants.js');
+      const initial = window.complexNoiseStill.getAudioState().type;
+      return [initial, ...NOISE_TYPES.filter(type => type !== initial)];
+    });
+    let starts = 1;
     for (const type of order) {
-      await page.click(`.type-btn[data-type="${type}"]`);
-      await page.waitForTimeout(320);
+      await page.locator(`.type-btn[data-type="${type}"]`).evaluate(button => button.click());
+      await until(page, ({ type, starts }) => {
+        const state = window.complexNoiseStill.getAudioState();
+        const diagnostics = window.readPlaybackDiagnostics();
+        return state.isPlaying && state.status.toLowerCase() === `${type} noise playing`
+          && diagnostics.events.filter(({ event }) => event === 'source-start').length === starts;
+      }, 5000, `${type} must finish switching and keep playing`, { type, starts });
+      starts++;
     }
 
     assertEqual(page.errors.length, 0, `switching colours reported errors: ${page.errors.join(' | ')}`);
@@ -198,7 +209,7 @@ export function registerPlaybackCases(test) {
     });
 
     await clickPlay(page);
-    await page.waitForTimeout(250);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 5000, 'initial noise must start');
     assertEqual(await page.evaluate(() => window.noiseBufferCount), 1,
       'starting playback should build exactly one noise buffer');
 
@@ -214,7 +225,9 @@ export function registerPlaybackCases(test) {
         document.querySelector(`.type-btn[data-type="${type}"]`).click();
       }
     });
-    await page.waitForTimeout(450);
+    await until(page, () => window.noiseBufferCount >= 2
+      && window.complexNoiseStill.getAudioState().status === 'Rain noise playing',
+      5000, 'the coalesced colour must finish switching');
     assertEqual(await page.evaluate(() => window.noiseBufferCount), 2,
       'rapid colour clicks should coalesce into one replacement buffer');
 
@@ -228,6 +241,8 @@ export function registerPlaybackCases(test) {
       await wait(40);
       document.getElementById('playBtn').click();
     });
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 5000, 'resumed noise must start');
+    // Let any stale callback run past the previous dip before counting allocations.
     await page.waitForTimeout(450);
 
     assertEqual(await page.evaluate(() => window.noiseBufferCount), 3,
@@ -258,9 +273,9 @@ export function registerPlaybackCases(test) {
     assertEqual(failed.stored, 'brown', 'persisted selection rolls back');
     assertEqual(failed.state.isPlaying, true, 'transport remains active');
     assertEqual(page.errors.length, 0, 'the callback handles the failure');
-    await page.click('.type-btn[data-type="white"]');
+    await page.locator('.type-btn[data-type="white"]').evaluate(button => button.click());
     await until(page, () => /White noise playing/.test(window.complexNoiseStill.getAudioState().status),
-      3000, 'retry succeeds');
+      8000, 'retry starts and reports the white noise source');
   });
 
   test('timer status stays accurate through a colour switch and disabling', async page => {

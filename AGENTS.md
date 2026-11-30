@@ -88,7 +88,10 @@ fold/unfold and field stop/start observation; it records both the first drawn
 frame and the worst callback in each 250 ms interaction window. `--dpr=2`
 exercises the renderer's device-pixel-ratio cap.
 
-The runner uses a **worker pool** (four by default, `TEST_WORKERS` to override).
+The runner uses a **worker pool**. Chromium and Firefox use up to four workers
+by default. WebKit runs serially by default because concurrent canvas and
+multi-tab cases have lost pages on Ubuntu. Set `TEST_WORKERS` or pass
+`--workers` to override the default.
 Each browser run gets a fresh `BrowserContext` with separate localStorage and a
 separate page. Each Node run gets an isolated process.
 The wall-clock floor is the single longest test, not the sum of all of them.

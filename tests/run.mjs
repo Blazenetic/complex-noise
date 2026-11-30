@@ -50,8 +50,8 @@ if (!Object.hasOwn(browserTypes, opts.browser)) {
 const tests = [];
 const registerBrowser = (register, seedRenderer = false) => {
   // Intentional browser errors can be allowed by exact message on one test.
-  register((name, fn, { expectedPageErrors = [], allowServiceWorkers = false } = {}) => {
-    tests.push({ name, fn, expectedPageErrors, allowServiceWorkers, seedRenderer });
+  register((name, fn, { expectedPageErrors = [], allowServiceWorkers = false, hasTouch = false } = {}) => {
+    tests.push({ name, fn, expectedPageErrors, allowServiceWorkers, hasTouch, seedRenderer });
   });
 };
 const registerNode = register => register(name => tests.push({ name, node: true }));

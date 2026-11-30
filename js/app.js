@@ -521,7 +521,6 @@ function renderAudio(state) {
   // Main play button
   playBtn.classList.toggle('playing', state.isPlaying);
   playBtn.setAttribute('aria-label', state.isPlaying ? 'Pause noise' : 'Play noise');
-  playBtn.setAttribute('aria-pressed', state.isPlaying ? 'true' : 'false');
 
   const icon = state.isPlaying ? PAUSE_ICON : PLAY_ICON;
   if (playBtn.dataset.icon !== (state.isPlaying ? 'pause' : 'play')) {
@@ -533,7 +532,6 @@ function renderAudio(state) {
   if (minimisedPlayBtn) {
     minimisedPlayBtn.classList.toggle('playing', state.isPlaying);
     minimisedPlayBtn.setAttribute('aria-label', state.isPlaying ? 'Pause noise' : 'Play noise');
-    minimisedPlayBtn.setAttribute('aria-pressed', state.isPlaying ? 'true' : 'false');
     const miniIcon = state.isPlaying ? MINI_PAUSE_ICON : MINI_PLAY_ICON;
     if (minimisedPlayBtn.dataset.icon !== (state.isPlaying ? 'pause' : 'play')) {
       minimisedPlayBtn.innerHTML = miniIcon;
@@ -691,10 +689,15 @@ function renderTheme(state) {
   refreshSparkColors();
 }
 
+let prevHidden;
+
 /** @param {ReturnType<typeof uiChrome.getState>} state */
 function renderChrome(state) {
   const hidden = state.hidden;
-  const active = document.activeElement;
+  const focusWasInMain = document.activeElement?.closest('main');
+  const hiding = prevHidden === false && hidden;
+  const restoring = prevHidden === true && !hidden;
+  prevHidden = hidden;
   document.documentElement.setAttribute('data-ui-chrome', hidden ? 'hidden' : 'visible');
 
   // Floating restore is the only way back; keep it correctly labelled and
@@ -719,7 +722,7 @@ function renderChrome(state) {
     els.minimisedChrome.setAttribute('aria-hidden', hidden ? 'false' : 'true');
   }
 
-  if (hidden && active === els.chromeMinimise) {
+  if (hiding && focusWasInMain) {
     els.chromeToggle?.focus({ preventScroll: true });
   }
 
@@ -729,10 +732,8 @@ function renderChrome(state) {
 
   // After restore, move focus to the minimise button so keyboard users
   // are not stranded on the now-inert floating control (or the body).
-  if (!hidden && els.chromeMinimise) {
-    if (active === document.body || active === els.chromeToggle || active === els.minimisedPlayBtn) {
-      els.chromeMinimise.focus({ preventScroll: true });
-    }
+  if (restoring) {
+    els.chromeMinimise?.focus({ preventScroll: true });
   }
 }
 

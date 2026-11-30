@@ -1,4 +1,4 @@
-import { assert, assertEqual, storage } from '../lib/helpers.mjs';
+import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
 
 /** Register the boot browser cases. */
 export function registerBootCases(test) {
@@ -13,6 +13,58 @@ export function registerBootCases(test) {
     assertEqual(await page.getAttribute('#stillFieldTextureToggle', 'aria-checked'), 'true', 'Background texture should default to on');
     assertEqual(await page.getAttribute('.type-btn[data-type="brown"]', 'aria-pressed'), 'true', 'brown should be the default type');
     assertEqual(await page.getAttribute('#stillFieldToggle', 'aria-checked'), 'true', 'Still Field should default to on');
+  });
+
+  test('keyboard focus starts at Play on phone and desktop', async page => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+      await page.setViewportSize(viewport);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => window.complexNoiseStill);
+
+      assertEqual(await page.evaluate(() => document.activeElement === document.body), true,
+        `boot must leave focus on the body at ${viewport.width}px`);
+      await page.keyboard.press('Tab');
+      assertEqual(await page.evaluate(() => document.activeElement.id), 'playBtn',
+        `first Tab must reach Play at ${viewport.width}px`);
+      for (const colour of ['brown', 'pink', 'white', 'green', 'fan', 'rain']) {
+        await page.keyboard.press('Tab');
+        assertEqual(await page.evaluate(() => document.activeElement.dataset.type), colour,
+          'Tab must reach each noise colour in order');
+      }
+      for (const id of ['volume', 'timer']) {
+        await page.keyboard.press('Tab');
+        assertEqual(await page.evaluate(() => document.activeElement.id), id,
+          `Tab must reach ${id} after the noise colours`);
+      }
+    }
+  });
+
+  test('headings name the app and its existing control groups', async page => {
+    assertEqual(await page.getByRole('heading', { level: 1 }).textContent(), 'Complex Noise',
+      'the app title must be the level-one heading');
+    for (const name of ['Still Field', 'Still Equaliser', 'Field Lab']) {
+      assertEqual(await page.getByRole('heading', { level: 2, name, exact: true }).count(), 1,
+        `${name} must have a level-two heading`);
+    }
+  });
+
+  test('playback buttons share the current action label', async page => {
+    const controls = ['#playBtn', '#minimisedPlayBtn'];
+    for (const selector of controls) {
+      assertEqual(await page.getAttribute(selector, 'aria-label'), 'Play noise', 'initial action must be Play');
+      assertEqual(await page.getAttribute(selector, 'aria-pressed'), null, 'action button must omit pressed state');
+    }
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await until(page, () => document.getElementById('playBtn').ariaLabel === 'Pause noise', 3000,
+      'playing must change the primary action to Pause');
+    await page.click('#uiChromeMinimise');
+    assertEqual(await page.getAttribute('#minimisedPlayBtn', 'aria-label'), 'Pause noise',
+      'mini player must offer Pause in immersion');
+    await page.click('#minimisedPlayBtn', { force: true });
+    for (const selector of controls) {
+      assertEqual(await page.getAttribute(selector, 'aria-label'), 'Play noise', 'pausing must restore Play');
+    }
   });
 }
 
@@ -96,6 +148,25 @@ export function registerMobileCases(test) {
       assertEqual(await page.locator('.minimised-chrome').evaluate(el => el.inert), true,
         'restoring must remove the mini player from keyboard navigation');
     }
+  });
+
+  test('immersion focus moves from another main control and returns on Show controls', async page => {
+    await page.locator('#volume').focus();
+    await page.evaluate(async () => {
+      const { setHidden } = await import('./js/ui-chrome.js');
+      setHidden(false);
+    });
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'volume',
+      'rendering the same visibility must leave focus alone');
+    await page.evaluate(async () => {
+      const { setHidden } = await import('./js/ui-chrome.js');
+      setHidden(true);
+    });
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeToggle',
+      'hiding with volume focused should focus Show controls');
+    await page.keyboard.press('Enter');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeMinimise',
+      'Show controls must return focus to the full interface');
   });
 
   test('mobile viewport permits browser zoom', async page => {

@@ -737,6 +737,8 @@ body {
      Immersion retains the floating instrument panel. */
   html:not([data-ui-chrome="hidden"]) .nerd-hud,
   html:not([data-ui-chrome="hidden"]) .nerd-mobile-toggle {
+    /* Keep Stats above the title visually while Play comes first by keyboard. */
+    order: -1;
     position: relative;
     top: auto;
     left: auto;
@@ -887,19 +889,6 @@ header {
   font-size: 0.82rem;
   color: var(--text-secondary);
   letter-spacing: 0.02em;
-}
-
-.byline a {
-  color: var(--text-secondary);
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-  transition: color 0.2s, border-color 0.2s;
-}
-
-.byline a:hover,
-.byline a:focus-visible {
-  color: var(--purple-bright);
-  border-bottom-color: var(--purple);
 }
 
 .tagline {
@@ -1299,6 +1288,10 @@ input[type="range"]:disabled {
   align-items: center;
   justify-content: space-between;
   min-height: 48px;
+}
+
+.still-panel summary h2 {
+  font: inherit;
 }
 
 .still-panel summary::-webkit-details-marker {

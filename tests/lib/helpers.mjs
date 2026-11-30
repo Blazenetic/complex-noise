@@ -19,13 +19,16 @@ export const storage = (page, key) => page.evaluate(k => localStorage.getItem(k)
  * checked the same predicate once, so anything that fails here failed there too.
  *
  * @param {import('playwright').Page} page
- * @param {Function|string} fn evaluated in the page; truthy return ends the wait
+ * @param {Function} fn evaluated in the page; truthy return ends the wait
  * @param {number} timeout milliseconds before giving up
  * @param {string} message shown on timeout
+ * @param {*} [arg] optional argument for the page function
  */
-export async function until(page, fn, timeout, message) {
+export async function until(page, fn, timeout, message, arg) {
+  // A function can be compiled once. Playwright re-evaluates predicate strings
+  // on every poll, which is blocked by the page's CSP after the first call.
   try {
-    return await page.waitForFunction(fn, null, { timeout, polling: 100 });
+    return await page.waitForFunction(fn, arg, { timeout, polling: 100 });
   } catch (err) {
     if (err.name !== 'TimeoutError') throw err;
     throw new Error(`${message} (waited ${timeout}ms)`, { cause: err });

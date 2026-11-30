@@ -902,7 +902,7 @@ main {
 }
 
 .safety-note {
-  width: 100%;
+  padding: 14px 16px;
   color: var(--text-secondary);
   font-size: 0.82rem;
   line-height: 1.5;
@@ -1308,6 +1308,11 @@ input[type="range"]:disabled {
 
 .still-panel > summary h2 {
   font: inherit;
+}
+
+.still-lab:not([open]) .lab-title-open,
+.still-lab[open] .lab-title-closed {
+  display: none;
 }
 
 .still-panel > summary::-webkit-details-marker {

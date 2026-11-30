@@ -186,7 +186,9 @@
         in js/constants.js, and every default the matching DEFAULTS entry.
       -->
       <details class="still-panel still-lab" id="labPanel">
-        <summary><h2>Show the lab</h2></summary>
+        <summary>
+          <h2><span class="lab-title-closed">Show the lab</span><span class="lab-title-open">Lab</span></h2>
+        </summary>
         <div class="still-panel-body">
           <!-- Distinctive Stats control (replaces plain switch for the nerd layer) -->
           <button type="button" id="stillFieldNerdToggle" class="nerd-card-btn" aria-pressed="false" aria-label="Toggle stats and info labels">
@@ -295,7 +297,7 @@
         </div>
       </details>
     </div>
-    <aside id="safetyNote" class="safety-note" aria-label="Listening safety" hidden>
+    <aside id="safetyNote" class="safety-note still-panel" aria-label="Listening safety" hidden>
       <p>Keep the volume low. Place the speaker away from the sleeper and at least 2 m from an infant’s cot. Complex Noise is not a medical device.</p>
       <button type="button" id="safetyDismiss">Dismiss safety note</button>
     </aside>

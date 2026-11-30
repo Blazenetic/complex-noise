@@ -211,6 +211,11 @@ export function registerBootCases(test) {
       assertEqual(await page.getByRole('heading', { level: 2, name, exact: true }).count(), 1,
         `${name} must have a level-two heading`);
     }
+    await page.locator('#labPanel > summary').click();
+    assertEqual(await page.getByRole('heading', { level: 2, name: 'Lab', exact: true }).count(), 1,
+      'the open lab uses a concise heading');
+    assertEqual(await page.getByRole('heading', { level: 2, name: 'Show the lab', exact: true }).count(), 0,
+      'only the current lab heading appears in the accessibility tree');
   });
 
   test('playback buttons share the current action label', async page => {

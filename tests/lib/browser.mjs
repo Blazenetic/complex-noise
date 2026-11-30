@@ -36,7 +36,11 @@ async function runBrowserCase(browser, origin, rendererSeed, entry) {
   const pageErrors = [];
   const errors = [];
   try {
-    context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      // Route-based cases must see network requests even after a reload.
+      serviceWorkers: entry.allowServiceWorkers ? 'allow' : 'block',
+    });
     const page = await context.newPage();
     page.errors = pageErrors;
     page.on('console', m => { if (m.type() === 'error') pageErrors.push(m.text()); });

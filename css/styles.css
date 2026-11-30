@@ -1889,3 +1889,57 @@ html:not([data-ui-chrome="hidden"]) footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+#offlineUpdate {
+  position: fixed;
+  z-index: 10;
+  inset-block-start: calc(8px + var(--safe-top));
+  inset-inline-end: 12px;
+  min-height: 44px;
+  max-width: calc(100% - 365px);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.offline-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#offlineUpdate:disabled {
+  pointer-events: none;
+}
+
+@media (521px <= width <= 734px) {
+  html:not([data-ui-chrome="hidden"]) #offlineUpdate {
+    /* Keep a row above the title, to the right of the floating Stats panel. */
+    position: static;
+    order: -1;
+    align-self: flex-end;
+    max-width: calc(100% - 330px);
+  }
+}
+
+@media (max-width: 520px) {
+  html:not([data-ui-chrome="hidden"]) #offlineUpdate {
+    /* Sit below the mobile Stats card without covering its controls. */
+    position: static;
+    order: -1;
+    max-width: 100%;
+  }
+
+  html[data-ui-chrome="hidden"] #offlineUpdate {
+    inset-block-start: auto;
+    inset-block-end: calc(16px + var(--safe-bottom));
+    inset-inline: 12px auto;
+    max-width: calc(100% - 210px);
+  }
+}

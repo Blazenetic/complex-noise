@@ -11,6 +11,7 @@
  *   storage.js      → safe, typed localStorage access
  *   constants.js    → shared numbers, defaults & storage keys
  *   ui-chrome.js    → immersion hide / show of the main controls
+ *   offline.js      → service-worker update state for this tab
  *   hud.js          → the stats panel's strings (pure; no DOM of its own)
  *
  * ## The rule that keeps this app correct
@@ -29,6 +30,7 @@ import * as stillField from './still-field.js';
 import * as theme from './theme.js';
 import * as uiChrome from './ui-chrome.js';
 import * as hud from './hud.js';
+import * as offline from './offline.js';
 import { readBool, write } from './storage.js';
 
 /** Compact play/pause icons for the minimised chrome (slightly smaller). */
@@ -90,6 +92,8 @@ const els = {
   /** Dedicated minimise action button inside the Still Field card. */
   chromeMinimise: document.getElementById('uiChromeMinimise'),
   minimisedChrome: document.getElementById('minimisedChrome'),
+  offlineUpdate: document.getElementById('offlineUpdate'),
+  offlineAnnouncement: document.getElementById('offlineAnnouncement'),
   // Package D/E foundations — toggles already in index.html
   fieldNerdToggle: document.getElementById('stillFieldNerdToggle'),
   fieldTextureToggle: document.getElementById('stillFieldTextureToggle'),
@@ -494,6 +498,7 @@ function scheduleKeepOutMeasure() {
 
 function measureKeepOuts() {
   const rects = [];
+  if (!els.offlineUpdate.hidden) rects.push(els.offlineUpdate.getBoundingClientRect());
 
   if (uiChrome.isHidden()) {
     // Immersion mode: the full interface is gone and the field is open. Only
@@ -547,6 +552,7 @@ function renderAudio(state) {
   // Status appears in both the main card and the minimised cluster
   if (els.status) els.status.textContent = state.status;
   if (els.minimisedStatus) els.minimisedStatus.textContent = state.status;
+  renderOfflineUpdate();
 
   els.volume.setAttribute('aria-valuenow', String(state.volume));
   els.volume.setAttribute('aria-valuetext', `${Math.round(state.volume * 100)} percent`);
@@ -770,14 +776,19 @@ function bindSwitch(el, toggle) {
   });
 }
 
+// AudioContext.resume() can be pending while isPlaying is still false.
+let playbackStarts = 0;
+
 /** Shared play / pause action used by both the main and minimised buttons. */
 function togglePlayback() {
   if (audio.getIsPlaying()) {
     audio.stop(true);
   } else {
+    playbackStarts += 1;
     audio.play()
       .then(() => stillField.startStillFieldLoop())
-      .catch(err => console.error('[complex-noise] playback failed', err));
+      .catch(err => console.error('[complex-noise] playback failed', err))
+      .finally(() => { playbackStarts -= 1; });
   }
 }
 
@@ -786,6 +797,7 @@ function togglePlayback() {
 // ----------------------------------------------------------
 function bindEvents() {
   els.playBtn.addEventListener('click', togglePlayback);
+  els.offlineUpdate.addEventListener('click', offline.acceptUpdate);
   if (els.minimisedPlayBtn) {
     els.minimisedPlayBtn.addEventListener('click', togglePlayback);
   }
@@ -990,6 +1002,7 @@ function boot() {
   stillField.subscribe(renderStillField);
   theme.subscribe(renderTheme);
   uiChrome.subscribe(renderChrome);
+  offline.subscribe(renderOfflineUpdate);
 
   // Measure synchronously rather than on the next animation frame: the render
   // loop starts inside initStillField(), and its first frame would otherwise
@@ -1022,5 +1035,20 @@ function boot() {
   };
 }
 
+function renderOfflineUpdate() {
+  const { available } = offline.getState();
+  const button = els.offlineUpdate;
+  const playing = audio.getIsPlaying();
+  if (button.hidden === available) scheduleKeepOutMeasure();
+  button.hidden = !available;
+  button.disabled = playing;
+  setText(button, playing ? 'Update ready · Pause to reload' : 'Update ready · Reload');
+  setText(els.offlineAnnouncement, available ? 'Complex Noise update ready.' : '');
+}
+
 // Module scripts are deferred, so the DOM is already parsed here.
-if (location.protocol !== 'file:') boot();
+if (location.protocol !== 'file:') {
+  boot();
+  // Offline support is optional, including when storage or registration is blocked.
+  offline.start(() => !audio.getIsPlaying() && playbackStarts === 0).catch(() => {});
+}

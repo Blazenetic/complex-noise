@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 
@@ -64,6 +65,15 @@ class PackagingTests(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding="utf-8")
 
+    def add_worker(self):
+        paths = ["css/styles.css", "icons/mark.svg", "index.html", "js/app.js", "manifest.json"]
+        if (self.source / "js/leaf.js").exists():
+            paths.append("js/leaf.js")
+        entries = "\n".join(f"  '{path}'," for path in paths)
+        self.write("sw.js", f"const VERSION = 'fixture';\nconst assets = [\n{entries}\n].map(path => path);\n")
+        version = Path(__file__).with_name("sw-version.mjs")
+        subprocess.run(["node", str(version), "--write", "--root", str(self.source)], check=True)
+
     def test_missing_relative_module_forms_fail_packaging(self):
         for index, statement in enumerate((
             "import './missing.js';",
@@ -89,12 +99,36 @@ class PackagingTests(unittest.TestCase):
         self.write("css/styles.css", """/* background: url(../icons/example.svg); */
             .icon { background: url("../icons/mark.svg?rev=1"); }
             .inline { background: url("data:image/svg+xml,example's"); }""")
-        self.write("sw.js", "/* fixture worker */")
+        self.add_worker()
         self.write("tests/fixture.js", "/* not hosted */")
+        self.write("js/.local.js", "/* not hosted */")
+        self.write("icons/.draft/mark.svg", "/* not hosted */")
         artifact = self.root / "site"
         package_site(self.source, artifact)
         self.assertEqual((artifact / "sw.js").read_bytes(), (self.source / "sw.js").read_bytes())
         self.assertFalse((artifact / "tests").exists())
+        self.assertFalse((artifact / "js/.local.js").exists())
+        self.assertFalse((artifact / "icons/.draft").exists())
+
+    def test_precache_path_missing_from_artifact_fails(self):
+        self.write("js/leaf.js", "export const leaf = 1;")
+        self.add_worker()
+        (self.source / "js/leaf.js").unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            package_site(self.source, self.root / "site")
+
+    def test_precache_content_changes_require_a_new_version(self):
+        self.add_worker()
+        self.write("js/app.js", "// Changed without updating the worker version.")
+        with self.assertRaises(subprocess.CalledProcessError):
+            package_site(self.source, self.root / "site")
+
+    def test_worker_logic_changes_require_a_new_version(self):
+        self.add_worker()
+        worker = self.source / "sw.js"
+        worker.write_text(worker.read_text(encoding="utf-8") + "// Changed worker logic.\n", encoding="utf-8")
+        with self.assertRaises(subprocess.CalledProcessError):
+            package_site(self.source, self.root / "site")
 
 
 if __name__ == "__main__":

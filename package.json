@@ -16,7 +16,8 @@
     "test:serial": "node tests/run.mjs --workers=1",
     "profile:still-field": "node tests/profile-still-field.mjs",
     "lint": "eslint --no-error-on-unmatched-pattern js tests scripts",
-    "check": "npm run lint && npm test"
+    "sw:version": "node scripts/sw-version.mjs",
+    "check": "npm run sw:version -- --check && npm run lint && npm test"
   },
   "devDependencies": {
     "eslint": "^10",

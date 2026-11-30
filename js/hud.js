@@ -208,18 +208,10 @@ export function liveRows(stats, metrics, source, budgetMs, uptimeMs) {
     trail: `τ ${(1 / stats.trail).toFixed(2)} s · ${stats.trail.toFixed(1)}/s`,
     glow: `${stats.glowNodes} of ${stats.glowCap}${stats.reducedMotion ? ' · suppressed' : ''}`,
     clock: `drift ${Math.round(stats.clock)} s · real ${Math.round(stats.realClock)} s`,
-    // The allocation figure is a claim the renderer is written to keep, so it is
-    // stated where it can be argued with rather than only in a comment.
-    //
-    // The steady figure is the link buffer plus the grid — both high-water-marked,
-    // both there for the life of the session. The transcript raster is called out
-    // separately because it is the only one that comes and goes, it is two orders
-    // of magnitude larger than the other two put together, and watching it
-    // disappear when you fold the listing is how you can tell it is really being
-    // released rather than merely documented as conditional.
-    buffers: stats.rasterBytes > 0
-      ? `${formatBytes(stats.linkBytes + stats.gridBytes)} · ${formatBytes(stats.rasterBytes)} raster · 0 alloc/frame`
-      : `${formatBytes(stats.linkBytes + stats.gridBytes)} · 0 alloc/frame`,
+    buffers: `${formatBytes(stats.linkBytes + stats.gridBytes)}`
+      + (stats.edgeTableBytes ? ` · ~${formatBytes(stats.edgeTableBytes)} edge text` : '')
+      + (stats.rasterBytes ? ` · ${formatBytes(stats.rasterBytes)} raster` : '')
+      + ' · 0 alloc/frame',
 
     energy: stats.energy.toFixed(3),
     low: metrics.low.toFixed(3),

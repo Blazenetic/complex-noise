@@ -16,8 +16,8 @@
  *   per second rather than a per-frame alpha.
  * - **The loop stops when the page is hidden.** Requesting frames the browser
  *   will only throttle still wakes the compositor; not asking is free.
- * - **Nothing allocates.** No object literals, no arrays, no template strings —
- *   every changing string comes from a table quantised at module load, and the
+ * - **Steady-state paint allocates nothing.** Changing strings use quantised
+ *   tables built lazily and grown as needed, and the
  *   trail's alpha rides `globalAlpha` rather than an `rgba()` string for
  *   exactly this reason.
  * - **The timestep is capped** at `MAX_STEP_S`. After a stall or a hidden tab,
@@ -37,7 +37,7 @@ import { getIsPlaying } from '../audio.js';
 import { drawLinks } from './link-pass.js';
 import { drawNodes } from './node-pass.js';
 import { beginCalloutFrame, drawCallouts } from './callouts.js';
-import { drawEdgeAnnotations } from './edge-labels.js';
+import { drawEdgeAnnotations, resetEdgeSlots } from './edge-labels.js';
 import { layoutCodeTicker, drawCodeTicker, isCodeVisible, forgetCodeTicker } from './code-ticker.js';
 
 /** Longest timestep we will integrate in one go, after a stall or a hidden tab. */
@@ -52,6 +52,7 @@ const TRAIL_FILL = '#000';
 let rafId = null;
 let lastFrameMs = 0;
 let lastDrawMs = 0;
+let infoFailed = false;
 
 function frame(nowMs) {
   rafId = requestAnimationFrame(frame);
@@ -162,13 +163,31 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
   ctx.globalAlpha = 1;
   ctx.shadowBlur = 0;
 
-  if (settings.nerd) {
-    drawInfoLayer(nodes, n, dt);
-    surfaces.infoCleared = false;
-  } else {
+  // A failed info canvas stays disabled for this page. Core field painting
+  // and the HUD's frame and graph counters continue on subsequent frames.
+  if (settings.nerd && !infoFailed && surfaces.infoCtx) {
+    try {
+      drawInfoLayer(nodes, n, dt);
+      surfaces.infoCleared = false;
+    } catch (error) {
+      infoFailed = true;
+      resetEdgeSlots();
+      forgetCodeTicker();
+      telemetry.calloutFlips = 0;
+      telemetry.msInfo = 0;
+      // Reset the backing store to discard partial ink and any unbalanced
+      // transforms or saves without calling the failing paint context again.
+      if (surfaces.info) surfaces.info.width = surfaces.info.width;
+      surfaces.infoCleared = true;
+      console.error(`Still Field info layer disabled: ${error}`);
+    }
+  }
+
+  if (!settings.nerd || infoFailed || !surfaces.infoCtx) {
     telemetry.labels = 0;
     telemetry.edgeLabels = 0;
     telemetry.edgeSlots = 0;
+    telemetry.modesOnScreen = 0;
     // Nothing is laying the listing out any more, so its recorded corner is
     // stale from here on — and its raster is a megabyte held for an overlay
     // that is off. Both self-guard, so calling this every frame is two
@@ -180,7 +199,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
   if (instrumented) {
     telemetry.msLinks += (tAfterLinks - tAfterUpdate - telemetry.msLinks) * smoothK;
     telemetry.msNodes += (tAfterNodes - tAfterLinks - telemetry.msNodes) * smoothK;
-    telemetry.msInfo += (performance.now() - tAfterNodes - telemetry.msInfo) * smoothK;
+    if (!infoFailed) telemetry.msInfo += (performance.now() - tAfterNodes - telemetry.msInfo) * smoothK;
   }
 }
 

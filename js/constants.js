@@ -142,4 +142,6 @@ export const STORAGE_KEYS = {
   stillFieldEdges: 'complexNoise_stillFieldEdges',
   stillGlassTransparent: 'complexNoise_stillGlassTransparent',
   uiChromeHidden: 'complexNoise_uiChromeHidden',
+  diagnosticsEnabled: 'complexNoise_diagnosticsEnabled',
+  diagnosticsEntries: 'complexNoise_diagnosticsEntries',
 };

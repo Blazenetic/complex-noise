@@ -97,6 +97,15 @@ tryout. [A3 recovery evidence](../.codex/evidence/2026-11-30/audio/p8-recovery.m
 
 ## Output gain and colour changes
 
+The volume slider maps position `x` to linear gain `x³`. Half travel sets
+gain to 0.125, about −18 dB relative to full travel. The default gain remains
+0.22, shown at 60% travel. On first load with a valid legacy volume, the engine
+stores its cube root as a versioned slider position. This preserves the first
+Play level, including a saved zero. If the write fails, the legacy value is
+still available to retry on reload. The range rounds the displayed position to
+its step, and only an input changes the gain. Programmatic volume getters and
+`setVolume(gain)` use linear gain.
+
 The analyser reads the filtered noise before the listening volume and transport
 envelope. Volume changes use a 20 ms smoothing time constant. The independent
 envelope controls start, stop, colour changes and the sleep timer. Fresh Play

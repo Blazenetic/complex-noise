@@ -118,6 +118,7 @@ export const PAUSE_ICON = '<svg width="36" height="36" viewBox="0 0 24 24" fill=
 export const STORAGE_KEYS = {
   type: 'complexNoise_type',
   volume: 'complexNoise_volume',
+  volumeSlider: 'complexNoise_volumeCubicV1',
   timer: 'complexNoise_timer',
   timerStopAt: 'complexNoise_timerStopAt',
   timerFadeSeconds: 'complexNoise_timerFadeSeconds',

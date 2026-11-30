@@ -23,9 +23,9 @@ export function registerPersistenceCases(test) {
       const expected = el.value;
       // The value has to be readable immediately even though the disk write is
       // still queued — deferring the write must not defer the setting.
-      const live = (await import('/js/storage.js')).read('complexNoise_volume');
+      const live = (await import('/js/storage.js')).read('complexNoise_volumeCubicV1');
       await new Promise(r => setTimeout(r, 400));
-      return { during, after: calls, live, expected, stored: localStorage.getItem('complexNoise_volume') };
+      return { during, after: calls, live, expected, stored: localStorage.getItem('complexNoise_volumeCubicV1') };
     });
 
     assert(writes.during <= 2,
@@ -35,6 +35,93 @@ export function registerPersistenceCases(test) {
     assertEqual(writes.live, writes.expected, 'a throttled write must be readable immediately');
     assertEqual(writes.stored, writes.expected,
       'the final value must reach localStorage once the drag settles');
+  });
+
+  test('volume migration retries quota failures and the saved position survives reloads', async page => {
+    const legacyKey = 'complexNoise_volume';
+    const positionKey = 'complexNoise_volumeCubicV1';
+    await page.evaluate(key => localStorage.setItem(key, '0.5'), legacyKey);
+    await page.addInitScript(key => {
+      const setItem = Storage.prototype.setItem;
+      window.volumeWriteAttempts = 0;
+      Storage.prototype.setItem = function (name, value) {
+        if (this === localStorage && name === key) {
+          window.volumeWriteAttempts++;
+          if (!window.sessionStorage.getItem('allow-volume-write')) {
+            throw new window.DOMException('Storage is full', 'QuotaExceededError');
+          }
+        }
+        return setItem.call(this, name, value);
+      };
+    }, positionKey);
+    const readVolume = async () => {
+      await page.reload();
+      await until(page, () => window.complexNoiseStill, 3000, 'app boots with volume storage fixture');
+      return page.evaluate(([legacy, position]) => ({
+        state: window.complexNoiseStill.getAudioState(),
+        legacy: localStorage.getItem(legacy),
+        position: localStorage.getItem(position),
+        writes: window.volumeWriteAttempts,
+      }), [legacyKey, positionKey]);
+    };
+    for (let reload = 0; reload < 2; reload++) {
+      const result = await readVolume();
+      assertEqual(result.writes, 1, 'one attempted migration write per failed load');
+      assertEqual(result.legacy, '0.5', 'failed migration preserves the legacy gain');
+      assertEqual(result.position, null, 'failed migration leaves no durable marker');
+      assertEqual(result.state.volume, 0.5, 'failed migration preserves gain in memory');
+      assertEqual(result.state.volumeSlider, Math.cbrt(0.5), 'failed migration preserves position in memory');
+    }
+
+    await page.evaluate(() => window.sessionStorage.setItem('allow-volume-write', '1'));
+    const migrated = await readVolume();
+    assertEqual(migrated.position, String(Math.cbrt(0.5)), 'successful migration saves the full position');
+    assertEqual(migrated.writes, 1, 'migration succeeds in one write');
+    const restored = await readVolume();
+    assertEqual(restored.writes, 0, 'a saved cubic position prevents repeat migration');
+    assert(Math.abs(restored.state.volume - 0.5) < 1e-15, 'reloaded gain preserves the migrated level');
+    await page.evaluate(() => window.sessionStorage.removeItem('allow-volume-write'));
+    await page.locator('#volume').fill('0.5');
+    const interrupted = await page.evaluate(async key => {
+      window.dispatchEvent(new Event('pagehide'));
+      const store = await import('/js/storage.js');
+      return [store.read(key), localStorage.getItem(key)];
+    }, positionKey);
+    assertEqual(interrupted[0], '0.5', 'failed save keeps the new position live');
+    assertEqual(interrupted[1], migrated.position, 'failed save leaves the previous position durable');
+    const afterFailure = await readVolume();
+    assertEqual(afterFailure.position, migrated.position, 'reload after failure restores the last saved position');
+    assertEqual(afterFailure.writes, 0, 'failed save does not restart migration');
+
+    await page.evaluate(() => window.sessionStorage.setItem('allow-volume-write', '1'));
+    await page.locator('#volume').fill('0.5');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    for (let reload = 0; reload < 2; reload++) {
+      const saved = await readVolume();
+      assertEqual(saved.position, '0.5', 'the new position survives reload');
+      assertEqual(saved.legacy, '0.5', 'saving the slider leaves the legacy gain intact');
+      assertEqual(saved.state.volume, 0.125, 'saved slider position wins over legacy gain');
+      assertEqual(saved.writes, 0, 'reloading a saved choice does not rewrite it');
+    }
+  });
+
+  test('volume range starts at the soft default when storage is blocked', async page => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() { throw new window.DOMException('Storage is blocked', 'SecurityError'); },
+      });
+    });
+    const slider = page.locator('#volume');
+    for (let reload = 0; reload < 2; reload++) {
+      await page.reload();
+      await until(page, () => window.complexNoiseStill, 3000, 'app boots with storage blocked');
+      assertEqual(Number(await slider.inputValue()), 0.6, 'blocked storage displays the default position');
+      assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
+        0.22, 'blocked storage uses the default gain');
+      await slider.fill('0');
+      assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
+        0, 'zero stays live with storage blocked');
+    }
   });
 
   test('EQ slider bursts stay live and persist through flushes and storage failure', async page => {

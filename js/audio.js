@@ -78,7 +78,7 @@ let analyser = null;
 
 // --- Module-private state (restored from storage) ---
 let currentType = readEnum(STORAGE_KEYS.type, NOISE_TYPES, DEFAULTS.type);
-let currentVolume = normaliseVolume(readNumber(STORAGE_KEYS.volume, DEFAULTS.volume));
+let { gain: currentVolume, position: currentVolumeSlider } = restoreVolume();
 let timerHours = normaliseTimerHours(read(STORAGE_KEYS.timer));
 let timerStopAt = normaliseTimerStopAt(read(STORAGE_KEYS.timerStopAt));
 let timerFadeSeconds = normaliseTimerFadeSeconds(read(STORAGE_KEYS.timerFadeSeconds));
@@ -359,6 +359,7 @@ export function getState() {
     isPlaying,
     type: currentType,
     volume: currentVolume,
+    volumeSlider: currentVolumeSlider,
     timerHours,
     timerStopAt,
     timerFadeSeconds,
@@ -1102,17 +1103,46 @@ function scheduleTypeSwitch() {
   typeSwitchTimerId = setTimeout(replace, TYPE_SWITCH_FADE_OUT * 1000 + 10);
 }
 
-function normaliseVolume(value) {
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULTS.volume;
+function restoreVolume() {
+  const savedPosition = readNumber(STORAGE_KEYS.volumeSlider, NaN);
+  if (savedPosition >= 0 && savedPosition <= 1) {
+    return { gain: savedPosition ** 3, position: savedPosition };
+  }
+
+  const legacyGain = readNumber(STORAGE_KEYS.volume, NaN);
+  if (legacyGain >= 0 && legacyGain <= 1) {
+    const position = Math.cbrt(legacyGain);
+    // One write records both the migration and its result. Keep the legacy
+    // value intact so a failed write can be retried on the next load.
+    write(STORAGE_KEYS.volumeSlider, position);
+    return { gain: legacyGain, position };
+  }
+  return { gain: DEFAULTS.volume, position: Math.cbrt(DEFAULTS.volume) };
 }
 
 /**
- * Set listening volume and persist the choice.
+ * Set linear listening gain and persist the corresponding slider position.
  * @param {number} v 0–1
  */
 export function setVolume(v) {
-  currentVolume = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
-  writeThrottled(STORAGE_KEYS.volume, currentVolume);
+  const gain = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
+  applyVolume(gain, Math.cbrt(gain));
+}
+
+/** Set the 0–1 slider position, using its cube as linear listening gain. */
+export function setVolumeSlider(value) {
+  if (!Number.isFinite(value)) {
+    setVolume(DEFAULTS.volume);
+    return;
+  }
+  const position = clamp(value, 0, 1);
+  applyVolume(position ** 3, position);
+}
+
+function applyVolume(gain, position) {
+  currentVolume = gain;
+  currentVolumeSlider = position;
+  writeThrottled(STORAGE_KEYS.volumeSlider, position);
   updateListeningGain(VOLUME_SMOOTH_S);
   emit();
 }

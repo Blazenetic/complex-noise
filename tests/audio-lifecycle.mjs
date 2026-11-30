@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { getEventListeners } from 'node:events';
-import { FADE_TIME, TYPE_SWITCH_FADE_IN } from '../js/constants.js';
+import { FADE_TIME, START_FADE_TIME, TYPE_SWITCH_FADE_IN, formatTimerDuration } from '../js/constants.js';
 
 let instance;
 let deferResume = false;
@@ -285,7 +285,7 @@ for (const [delay, signalRunning, description] of [
     assert.equal(context.sources.length, 1);
     assert.equal(wakeRequests, 1);
     assert.equal(getEventListeners(context, 'statechange').length, 1, 'only the permanent listener stays');
-    assert.deepEqual(context.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2 + FADE_TIME]]);
+    assert.deepEqual(context.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2 + START_FADE_TIME]]);
   });
 }
 
@@ -385,9 +385,9 @@ for (const withHold of [true, false]) {
     await audio.play();
     const [volume, transport] = instance.gainNodes.map(node => node.gain);
     const start = transport.events.at(-2)[2];
-    assert.deepEqual(transport.events.slice(-2), [['anchor', 0, start], ['ramp', 1, start + FADE_TIME]]);
+    assert.deepEqual(transport.events.slice(-2), [['anchor', 0, start], ['ramp', 1, start + START_FADE_TIME]]);
 
-    instance.fixedTime = start + FADE_TIME / 4;
+    instance.fixedTime = start + START_FADE_TIME / 4;
     const startEvents = transport.events.length;
     audio.setVolume(0.23);
     audio.setVolume(0.24);
@@ -400,7 +400,7 @@ for (const withHold of [true, false]) {
     audio.stop();
     assert.deepEqual(transport.events.slice(-3), [
       [withHold ? 'hold' : 'cancel', instance.currentTime],
-      ['anchor', (instance.currentTime - start) / (start + FADE_TIME - start), instance.currentTime],
+      ['anchor', (instance.currentTime - start) / (start + START_FADE_TIME - start), instance.currentTime],
       ['ramp', 0, instance.currentTime + FADE_TIME],
     ]);
     const stopEvents = transport.events.length;
@@ -412,7 +412,7 @@ for (const withHold of [true, false]) {
     assert.ok(fading.stopped && fading.disconnected);
     const restart = transport.events.at(-2)[2];
     assert.deepEqual(transport.events.slice(-2), [
-      ['anchor', 0, restart], ['ramp', 1, restart + FADE_TIME],
+      ['anchor', 0, restart], ['ramp', 1, restart + START_FADE_TIME],
     ]);
     audio.stop(false);
   });
@@ -602,9 +602,10 @@ test('pageshow confirms a stalled clock twice and tries suspend and resume befor
   assert.equal(instance.gainNodes[0].gain.events.at(-1)[1], 0.05);
   instance.fixedTime = 2;
   await tick(t, 32);
-  assert.equal(audio.getState().status, 'Playing · timer 1h');
+  assert.equal(audio.getState().status, 'Playing · timer 1 h');
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
-  assert.deepEqual(instance.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2.2]]);
+  assert.deepEqual(instance.gainNodes[1].gain.events.filter(event => event[2] >= 2 && event[2] <= 2.2).slice(-2),
+    [['anchor', 0, 2], ['ramp', 1, 2.2]]);
 });
 
 async function waitForPassive(t, audio) {
@@ -627,7 +628,7 @@ test('a 20 second interruption can end naturally without resetting the sleep tim
   assert.match(audio.getState().status, /interrupted/);
   instance.changeState('running');
   for (let i = 0; i < 5; i++) await tick(t, 500);
-  assert.equal(audio.getState().status, 'Playing · timer 1h');
+  assert.equal(audio.getState().status, 'Playing · timer 1 h');
   assert.equal(instance.sources.length, 1);
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
 });
@@ -656,7 +657,8 @@ test('a running event delivered before an overdue retry still resumes the sessio
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
   assert.equal(context.sources.length, 1);
   assert.equal(context.resumeCalls, 2);
-  assert.deepEqual(context.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2.2]]);
+  assert.deepEqual(context.gainNodes[1].gain.events.filter(event => event[2] >= 2 && event[2] <= 2.2).slice(-2),
+    [['anchor', 0, 2], ['ramp', 1, 2.2]]);
 });
 
 test('passive recovery keeps the muted graph and deadline, releases the wake lock, and never polls', async t => {
@@ -929,7 +931,10 @@ test('source failures preserve the old loop and timer and allow a retry', async 
     assert.equal(previous.stopped, false, fault);
     assert.equal(previous.disconnected, false, fault);
     assert.ok(audio.getTimerRemainingMs() > 0 && audio.getTimerRemainingMs() <= remaining, fault);
-    assert.equal(instance.gainNodes[1].gain.events.at(-1)[1], 1, fault);
+    const events = instance.gainNodes[1].gain.events;
+    const lastAnchor = events.findLastIndex(([kind]) => kind === 'anchor');
+    assert.equal(events[lastAnchor + 1][1], 1, fault);
+    assert.equal(events.at(-1)[1], 0, 'timer still fades to silence');
     if (fault === 'connect' || fault === 'start') {
       assert.equal(instance.sources[1].stopped, true, fault);
       assert.equal(instance.sources[1].disconnected, true, fault);
@@ -953,7 +958,7 @@ test('timer and switch status follow the active deadline and interruption', asyn
   const previous = instance.sources[0];
   audio.setType('white');
   await until(() => previous.stopped);
-  assert.match(audio.getState().status, /timer 1h/);
+  assert.match(audio.getState().status, /timer 1 h/);
   assert.ok(audio.getTimerRemainingMs() <= remaining && audio.getTimerRemainingMs() > 0);
   audio.setTimerHours(0);
   assert.equal(audio.getTimerRemainingMs(), 0);
@@ -1016,4 +1021,114 @@ test('a deadline crossed during replacement stops without restoring gain', async
       audio.stop(false);
     }
   }
+});
+
+test('timer duration rounds up for status and compact countdown', () => {
+  for (const [ms, full, compact = full] of [
+    [0, 'Off'], [-1, 'Off'], [NaN, 'Off'], [1, '1 min', '1 m'],
+    [899_999, '15 min', '15 m'], [3_600_000, '1 h'], [4_320_000, '1 h 12 min', '1 h 12 m'],
+  ]) {
+    assert.equal(formatTimerDuration(ms), full);
+    assert.equal(formatTimerDuration(ms, true), compact);
+  }
+});
+
+test('clock time at midnight uses a local calendar day and Extend preserves preferences', async t => {
+  const audio = await freshAudio();
+  const now = new Date(2026, 10, 30, 23, 58).getTime();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(1.26);
+  audio.setTimerStopAt('00:00');
+  await playWithMockClock(audio, t);
+  const midnight = new Date(2026, 11, 1).getTime();
+  assert.equal(audio.getState().timerEndsAt, midnight);
+  audio.extendTimer();
+  assert.equal(audio.getState().timerEndsAt, midnight + 900_000);
+  assert.equal(audio.getState().timerStopAt, '00:00');
+  assert.equal(audio.getState().timerHours, 1.25);
+  audio.setTimerStopAt('23:57');
+  assert.equal(audio.getState().timerEndsAt, new Date(2026, 11, 1, 23, 57).getTime());
+  assert.ok(audio.getState().timerRemainingMs > 10 * 3_600_000);
+  audio.stop(false);
+  await playWithMockClock(audio, t);
+  assert.equal(audio.getState().timerEndsAt, new Date(2026, 11, 1, 23, 57).getTime());
+  audio.setTimerHours(0);
+  assert.equal(audio.getState().timerStopAt, '');
+  assert.equal(audio.getState().timerEndsAt, 0);
+});
+
+test('timer countdown publishes at 30 seconds and Extend restores level smoothly during the fade', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(0.25);
+  const snapshots = [];
+  audio.subscribe(state => snapshots.push(state));
+  await playWithMockClock(audio, t);
+  const { timerEndsAt } = audio.getState();
+  const param = instance.gainNodes[1].gain;
+  const audioEnd = param.events.at(-1)[2];
+  instance.fixedTime = audioEnd - 870;
+  await tick(t, 30_000);
+  assert.equal(snapshots.at(-1).timerRemainingMs, 870_000);
+  instance.fixedTime = audioEnd - 30;
+  t.mock.timers.setTime(timerEndsAt - 30_000);
+  window.dispatchEvent(new Event('pageshow'));
+  const previousEvents = param.events.length;
+  audio.setVolume(0.24);
+  audio.setStillEqLow(-2);
+  assert.equal(param.events.length, previousEvents);
+  audio.extendTimer();
+  const updated = param.events.slice(previousEvents);
+  assert.equal(updated[1][0], 'anchor');
+  assert.ok(Math.abs(updated[1][1] - 0.5 ** 1.66) < 0.0001);
+  assert.deepEqual(updated[2], ['ramp', 1, instance.currentTime + START_FADE_TIME]);
+  assert.deepEqual(updated.at(-1), ['ramp', 0, audioEnd + 900]);
+  assert.equal(audio.getState().timerEndsAt, timerEndsAt + 900_000);
+  assert.equal(audio.getState().timerHours, 0.25);
+  assert.equal(audio.getState().timerFadeSeconds, 60);
+});
+
+test('colour and recovery retain a partly elapsed timer fade, then overdue wake stops it', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  audio.setTimerHours(0.25);
+  await playWithMockClock(audio, t);
+  const { timerEndsAt } = audio.getState();
+  const param = instance.gainNodes[1].gain;
+  const audioEnd = param.events.at(-1)[2];
+  instance.fixedTime = audioEnd - 30;
+  t.mock.timers.setTime(timerEndsAt - 30_000);
+  audio.setType('white');
+  instance.fixedTime += 0.16;
+  await tick(t, 160);
+  const colourRiseEnd = instance.currentTime + TYPE_SWITCH_FADE_IN;
+  const colourRise = param.events.findLast(event => event[2] === colourRiseEnd);
+  assert.ok(colourRise[1] > 0 && colourRise[1] < 0.5 ** 1.66);
+  assert.deepEqual(param.events.at(-1), ['ramp', 0, audioEnd]);
+
+  deferResume = true;
+  instance.changeState('interrupted');
+  t.mock.timers.setTime(timerEndsAt - 10_000);
+  instance.changeState('running');
+  await tick(t);
+  instance.fixedTime += 0.01;
+  await tick(t, 32);
+  const recoveryEnd = instance.currentTime + 0.2;
+  const recoveryRise = param.events.findLast(event => event[2] === recoveryEnd);
+  assert.ok(recoveryRise[1] > 0 && recoveryRise[1] < 0.06);
+  assert.equal(param.events.at(-1)[1], 0);
+  assert.ok(Math.abs(param.events.at(-1)[2] - (instance.currentTime + 9.968)) < 1e-8);
+  assert.equal(audio.getState().timerEndsAt, timerEndsAt);
+
+  t.mock.timers.setTime(timerEndsAt + 1);
+  window.dispatchEvent(new Event('pageshow'));
+  assert.equal(audio.getState().status, 'Sleep timer ended');
+  assert.equal(audio.getState().timerEndsAt, 0);
+  assert.equal(instance.sources.at(-1).stopped, true);
+  assert.equal(instance.suspendCalls, 1);
+  instance.changeState('running');
+  assert.equal(audio.getIsPlaying(), false);
 });

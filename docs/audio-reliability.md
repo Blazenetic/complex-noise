@@ -36,12 +36,9 @@ partial nodes and closes the context. If the first resume rejects, the complete
 graph stays available for the next Play. If initial source or fade setup fails,
 the engine also disposes the source.
 
-Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
-Missing or non-finite values use the off setting. The engine keeps the absolute
-deadline and caps each scheduled delay at the browser's signed 32-bit limit,
-including after a backward clock adjustment. Invalid saved volume uses the
-soft default of 0.22. Valid saved levels, including zero, are restored. Live
-volume changes clamp finite values to 0–1 and use 0.22 for unusable input.
+Invalid saved volume uses the soft default of 0.22. Valid saved levels, including
+zero, are restored. Live volume changes clamp finite values to 0–1 and use 0.22
+for unusable input.
 
 ## Evidence and limits
 
@@ -102,11 +99,12 @@ tryout. [A3 recovery evidence](../.codex/evidence/2026-11-30/audio/p8-recovery.m
 
 The analyser reads the filtered noise before the listening volume and transport
 envelope. Volume changes use a 20 ms smoothing time constant. The independent
-envelope controls start, stop and colour changes. Each ramp starts from an
-explicit anchor, using the envelope's value on the audio clock when a fade is
-interrupted. Colour replacement waits for the dip during playback and starts a
-full 250 ms rise after generating the new buffer. A failed replacement restores
-the existing loop.
+envelope controls start, stop, colour changes and the sleep timer. Fresh Play
+fades in over 3 seconds, manual Stop fades out over 0.9 seconds, and interruption
+recovery fades in over 0.2 seconds. Each replacement automation starts from an
+explicit anchor based on the scheduled gain at the current audio time. Colour
+replacement waits for the dip during playback and starts a full 250 ms rise
+after generating the new buffer. A failed replacement restores the existing loop.
 
 EQ changes use a 40 ms time constant. Each generator accumulates peak and RMS
 from its final samples, counting the loop head on the seam pass. The engine
@@ -185,6 +183,31 @@ of the equaliser's change to the signal. Four of the eight settings at volume
 | white | Bass +12 | 1.0 | -1.03 | -1.47 |
 | white | Treble +6 | 1.0 | -2.07 | -7.42 |
 | white | Treble +12 | 1.0 | -4.05 | -15.05 |
+
+## Sleep timer
+
+Duration rounds to the nearest quarter-hour between Off and 10 hours. A
+clock-time selection picks the next local occurrence of HH:MM, including
+tomorrow when today's time has been reached. Selecting a duration clears the
+clock-time selection, and clearing the clock-time selection restores the
+previous duration. Extend adds 15 minutes to the live deadline and keeps the
+saved preferences for the next Play. Extending during a fade restores the
+listening level over 3 seconds before the new fade.
+
+The absolute wall-clock deadline survives interruption and passive recovery.
+The engine schedules the fade on the audio clock so an advancing context can
+reach silence even if the browser delays JavaScript. The configured fade is
+10–300 seconds and defaults to 60 seconds. Its approximate perceptual shape is
+remaining fraction raised to the power 1.66. Linear ramps at roughly one-second
+intervals combine that curve with the shorter transport envelopes and reach
+zero at the projected deadline. Volume and EQ use their own stages.
+
+While armed, the engine publishes remaining time about every 30 seconds. It
+checks for expiry on page return and during recovery. A resumed context
+recalculates the remaining fade before unmuting. On expiry, the engine stops
+the source, releases the wake lock, suspends a running context and waits for
+explicit Play. If both clocks stop while the device sleeps, cleanup waits
+until the browser delivers a wake event or runs the scheduled callback.
 
 ## System media controls
 

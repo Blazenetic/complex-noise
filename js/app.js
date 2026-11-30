@@ -785,17 +785,43 @@ function bindSwitch(el, toggle) {
 // AudioContext.resume() can be pending while isPlaying is still false.
 let playbackStarts = 0;
 
+function startPlayback() {
+  playbackStarts += 1;
+  return audio.play()
+    .then(() => stillField.startStillFieldLoop())
+    .catch(err => console.error('[complex-noise] playback failed', err))
+    .finally(() => { playbackStarts -= 1; });
+}
+
 /** Shared play / pause action used by both the main and minimised buttons. */
 function togglePlayback() {
   if (audio.getIsPlaying()) {
     audio.stop(true);
   } else {
-    playbackStarts += 1;
-    audio.play()
-      .then(() => stillField.startStillFieldLoop())
-      .catch(err => console.error('[complex-noise] playback failed', err))
-      .finally(() => { playbackStarts -= 1; });
+    startPlayback();
   }
+}
+
+function bindMediaSession() {
+  const session = navigator.mediaSession;
+  if (!session) return;
+
+  const stop = () => audio.stop();
+  for (const [action, handler] of Object.entries({ play: startPlayback, pause: stop, stop })) {
+    try {
+      session.setActionHandler(action, handler);
+    } catch { /* Some browsers expose Media Session with fewer actions. */ }
+  }
+
+  audio.subscribe(({ type, isPlaying }) => {
+    const playbackState = isPlaying ? 'playing' : 'paused';
+    if (session.playbackState !== playbackState) session.playbackState = playbackState;
+
+    const title = `${type[0].toUpperCase()}${type.slice(1)} noise`;
+    if (typeof window.MediaMetadata === 'function' && session.metadata?.title !== title) {
+      session.metadata = new window.MediaMetadata({ title, artist: 'Complex Noise' });
+    }
+  });
 }
 
 // ----------------------------------------------------------
@@ -1022,6 +1048,7 @@ function boot() {
 
   // subscribe() fires immediately, so this is also the initial render.
   audio.subscribe(renderAudio);
+  bindMediaSession();
   stillField.subscribe(renderStillField);
   theme.subscribe(renderTheme);
   uiChrome.subscribe(renderChrome);

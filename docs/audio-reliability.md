@@ -154,6 +154,18 @@ of the equaliser's change to the signal. Four of the eight settings at volume
 | white | Treble +6 | 1.0 | -2.07 | -7.42 |
 | white | Treble +12 | 1.0 | -4.05 | -15.05 |
 
+## System media controls
+
+Complex Noise publishes the selected colour and playback state through Media
+Session. When a browser forwards system Play, Pause or Stop commands to the
+page, they use the same audio engine as the page controls. Pause and Stop end
+the current sleep timer.
+
+Lock-screen controls, headset commands and background playback depend on the
+browser and operating system. Android Chrome requires a playing media element
+to show a notification, and Complex Noise uses Web Audio alone.
+[Chrome Media Session guidance](https://developer.chrome.com/blog/media-session)
+
 ## Capture useful evidence next time
 
 After a cutout, while the same page remains open, an engineer can inspect:

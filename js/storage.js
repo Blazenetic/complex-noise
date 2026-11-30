@@ -24,7 +24,8 @@ const unsaved = new Set();
 /** @type {boolean|null} lazily probed once */
 let available = null;
 
-function hasLocalStorage() {
+/** Whether the startup probe found usable localStorage. */
+export function hasLocalStorage() {
   if (available !== null) return available;
   try {
     const probe = '__complexNoise_probe__';
@@ -79,7 +80,7 @@ export function read(key) {
 }
 
 /**
- * Write a value (coerced to string). Never throws.
+ * Write a value (coerced to string). Never throws. Returns true if saved to disk.
  * @param {string} key
  * @param {string|number|boolean} value
  */
@@ -88,13 +89,15 @@ export function write(key, value) {
   memory.set(key, str);
   // An immediate write supersedes anything queued for the same key.
   pending.delete(key);
-  if (!hasLocalStorage()) return;
+  if (!hasLocalStorage()) return false;
   try {
     window.localStorage.setItem(key, str);
     unsaved.delete(key);
+    return true;
   } catch (err) {
     // Quota exceeded or storage revoked mid-session — keep the in-memory copy.
     unsaved.add(key);
+    return false;
   }
 }
 

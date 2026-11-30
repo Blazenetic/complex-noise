@@ -531,6 +531,116 @@ export function registerThemeAndStatsCases(test) {
     assert(await note.isHidden(), 'dismissing should survive reload');
   });
 
+  test('playback diagnostics opt in, copy a cutout mark and clear saved entries', async page => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async text => { window.testDiagnosticReport = JSON.parse(text); } },
+      });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await until(page, () => window.complexNoiseStill, 12000, 'app initialises');
+
+    const openDiagnostics = async () => {
+      await page.locator('#labPanel > summary').click();
+      await page.locator('#diagnosticsPanel > summary').click();
+    };
+    await openDiagnostics();
+    const record = page.getByRole('switch', { name: 'Record playback events' });
+    const mark = page.getByRole('button', { name: 'Heard a cutout' });
+    const copy = page.getByRole('button', { name: 'Copy report' });
+    const count = page.locator('#diagnosticsCount');
+    const feedback = page.locator('#diagnosticsFeedback');
+    const reportText = page.getByRole('textbox', { name: 'Diagnostics report' });
+    assertEqual(await feedback.getAttribute('role'), 'status', 'feedback region is present before the first action');
+    assertEqual(await feedback.getAttribute('hidden'), null, 'the empty live region stays exposed');
+    assertEqual(await feedback.textContent(), '', 'no initial announcement');
+    assertEqual(await record.getAttribute('aria-checked'), 'false', 'recording starts off');
+    assert(await mark.isDisabled() && await copy.isDisabled(), 'no report actions are available on a fresh profile');
+
+    await record.click();
+    assertEqual(await record.getAttribute('aria-checked'), 'true', 'the switch opts in');
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'playback starts');
+    await mark.click();
+    assert(/^Marked \d{2}:\d{2}:\d{2}$/.test(await feedback.textContent()), 'show the cutout confirmation');
+    await copy.click();
+    await until(page, () => window.testDiagnosticReport, 5000, 'the clipboard received a report');
+    const report = await page.evaluate(() => window.testDiagnosticReport);
+    assertEqual(report.version, 1, 'report has a version');
+    assert(report.entries.some(entry => entry.event === 'source-start'), 'the report receives real transport events');
+    const cutout = report.entries.find(entry => entry.event === 'cutout');
+    assert(Number.isFinite(cutout?.loopPosition) && cutout.loopPosition >= 0 && cutout.loopPosition < 12,
+      'the cutout names a position within the loop');
+    assert(Number.isFinite(cutout.contextTime) && cutout.contextState === 'running',
+      'the mark carries the context time and state');
+    assertEqual(await feedback.textContent(), 'Report copied', 'copy feedback is visible');
+    await copy.click();
+    await until(page, () => document.getElementById('diagnosticsFeedback').textContent === 'Report copied again',
+      3000, 'the second copy publishes new feedback');
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    assertEqual(await feedback.textContent(), '', 'a new record clears copy feedback');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await copy.click();
+    assert(await reportText.isVisible(), 'the report remains available when Clipboard API is unavailable');
+    assertEqual(await reportText.getAttribute('readonly'), '', 'the manual copy report is read-only');
+    assert(JSON.parse(await reportText.inputValue()).entries.some(entry => entry.event === 'cutout'),
+      'manual copy includes the cutout mark');
+
+    await page.reload({ waitUntil: 'load' });
+    await openDiagnostics();
+    assertEqual(await record.getAttribute('aria-checked'), 'true', 'the opt-in survives reload');
+    assert(await copy.isEnabled(), 'the saved report survives reload');
+    await record.click();
+    assert(await mark.isDisabled() && await copy.isEnabled(), 'turning recording off leaves the saved report available');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    assertEqual(await count.textContent(), '0 events saved on this device', 'Clear empties the report');
+    assert(await copy.isDisabled(), 'the cleared report cannot be copied');
+    for (const key of ['complexNoise_diagnosticsEntries', 'complexNoise_diagnosticsHeartbeats']) {
+      assertEqual(JSON.parse(await storage(page, key)).entries.length, 0, 'Clear persists immediately');
+    }
+  });
+
+  test('diagnostics reports memory-only retention when storage is blocked', async page => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => { throw new window.DOMException('blocked', 'SecurityError'); };
+    });
+    await page.reload({ waitUntil: 'load' });
+    await until(page, () => window.complexNoiseStill, 12000, 'app initialises without storage');
+    await page.locator('#labPanel > summary').click();
+    await page.locator('#diagnosticsPanel > summary').click();
+    await page.getByRole('switch', { name: 'Record playback events' }).click();
+    await page.getByRole('button', { name: 'Heard a cutout' }).click();
+    assertEqual(await page.locator('#diagnosticsCount').textContent(), '1 event kept in memory only',
+      'a blocked write must not claim the log was saved');
+  });
+
+  test('minimised status fits every colour with the timer on at 360px', async page => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const colours = await page.locator('button.type-btn').evaluateAll(buttons => buttons.map(button => ({
+      type: button.dataset.type, label: button.textContent.trim(),
+    })));
+    await page.getByRole('group', { name: 'Sleep timer presets' })
+      .getByRole('button', { name: '15 min', exact: true }).click();
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'playback starts');
+    await page.locator('#uiChromeMinimise').evaluate(button => button.click());
+
+    for (const { type, label } of colours) {
+      await page.evaluate(async type => (await import('/js/audio.js')).setType(type), type);
+      const expected = `${label} noise playing · timer on`;
+      await until(page, message => document.getElementById('minimisedStatus').textContent === message,
+        5000, 'the minimised timer status names the active colour', expected);
+      const fits = await page.locator('#minimisedStatus').evaluate(el => {
+        const card = el.parentElement.getBoundingClientRect();
+        return el.clientWidth > 0 && el.scrollWidth <= el.clientWidth &&
+          card.left >= 0 && card.right <= window.innerWidth;
+      });
+      assert(fits, `${expected} should fit without clipping or leaving the viewport`);
+    }
+  });
+
   test('sleep timer presets and the duration slider stay in sync', async page => {
     const presets = page.getByRole('group', { name: 'Sleep timer presets' }).getByRole('button');
     assertEqual((await presets.allTextContents()).join(', '), 'Off, 15 min, 30 min, 45 min, 60 min, 1.5 h, 8 h',
@@ -601,9 +711,9 @@ export function registerThemeAndStatsCases(test) {
     await until(page, () => document.getElementById('timerCountdown').textContent === 'Ends 02:14 · 1 h 12 m left',
       12000, 'Play arms the clock timer and renders its countdown');
 
-    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'the live region uses a fixed status');
+    assertEqual(await page.locator('#status').textContent(), 'Brown noise playing · timer on', 'the live region uses a fixed status');
     await page.getByRole('button', { name: '+15 min, extend timer' }).click();
-    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'extension keeps the live region quiet');
+    assertEqual(await page.locator('#status').textContent(), 'Brown noise playing · timer on', 'extension keeps the live region quiet');
     assertEqual(await page.locator('#timerCountdown').textContent(), 'Ends 02:29 · 1 h 27 m left',
       'extension uses the active deadline');
     await page.locator('[data-timer-hours="0"]').click();

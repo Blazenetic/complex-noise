@@ -854,7 +854,8 @@ main {
   flex-shrink: 0;
 }
 
-.timer-options.still-panel {
+.timer-options.still-panel,
+.diagnostics-panel.still-panel {
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -1479,6 +1480,22 @@ input[type="range"]:disabled {
   -webkit-tap-highlight-color: transparent;
 }
 
+.diagnostics-note {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.diagnostics-report {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+}
+
 .lab-chip svg {
   flex-shrink: 0;
   opacity: 0.7;
@@ -1712,7 +1729,7 @@ html[data-ui-chrome="hidden"] .minimised-chrome {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 7px 14px;
-  max-width: 200px;
+  max-width: 230px;
   text-align: center;
 }
 

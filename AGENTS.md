@@ -228,6 +228,7 @@ js/
   theme.js          dark ↔ bone theme, and standard ↔ ultra glass
   ui-chrome.js      immersion hide/show of the main controls
   offline.js        service-worker registration and update state for this tab
+  diagnostics.js    opt-in local playback report, clock samples and cutout marks
   hud.js            the stats panel's strings — pure, and owns no DOM
   app.js            DOM wiring — the only module that touches the app's DOM
 tests/run.mjs       test discovery and CLI
@@ -246,8 +247,8 @@ docs/               product requirements and historical context
 **State modules own state and publish it. `app.js` renders it. Event handlers
 never update the UI directly.**
 
-`audio.js`, `still-field.js`, `theme.js`, `ui-chrome.js` and `offline.js` expose `getState()` and
-`subscribe(fn)`. `subscribe` fires immediately with the current state snapshot
+`audio.js`, `still-field.js`, `theme.js`, `ui-chrome.js`, `offline.js` and
+`diagnostics.js` expose `getState()` and `subscribe(fn)`. `subscribe` fires immediately with the current state snapshot
 and again on every change. `app.js` subscribes and does all DOM writing in those
 callbacks. Every snapshot is an object, so a module can grow a field without
 every caller changing shape.

@@ -196,7 +196,8 @@ check for code changes on PRs and pushes to `main`. Manual runs always test.
   A skip marker on `main` skips deployment too. Run `CI` manually on
   `main` to test and deploy it.
 - **Firefox and WebKit are advisory.** Both Ubuntu jobs follow the same change
-  gate and cache their browser binaries by Playwright version and engine.
+  gate, cache their browser binaries by Playwright version and engine, and
+  provide a virtual output device for the native audio graph.
   Check each job's summary and log for failures. The required `CI` check and
   Pages packaging and deployment use the Chromium smoke test result.
 - **Pages ships the tested commit.** After Browser smoke tests and `CI` pass

@@ -46,6 +46,10 @@ export async function runSuite(selected, opts, root, rendererSeed) {
       // A wedged Playwright call can also hang teardown. Exit the runner so no
       // worker can continue with an outstanding test or a half-closed context.
       writeSync(2, `\n✗ ${entry.name}, run ${entry.pass + 1}${seedDetail}: 60 s deadline exceeded (including setup and cleanup)\n`);
+      for (const result of results) {
+        const failed = result.runs.find(run => !run.ok);
+        if (failed) writeSync(2, `  ✗ ${result.name}\n      ${failed.error.replaceAll('\n', '\n      ')}\n`);
+      }
       const completed = results.flatMap(result => result.runs);
       const passed = completed.filter(run => run.ok).length;
       writeSync(2, `${opts.browser} (runs before abort): ${passed} passed, ${(selected.length - runnable.length) * opts.repeat} skipped, ${completed.length - passed + 1} failed, ${queue.length - completed.length - 1} unfinished\n`);

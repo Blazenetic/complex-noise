@@ -230,16 +230,22 @@ to show a notification, and Complex Noise uses Web Audio alone.
 
 ## Capture useful evidence next time
 
-After a cutout, while the same page remains open, an engineer can inspect:
+Open **Lab → Diagnostics** and turn on **Record playback events** before a
+session. Use **Heard a cutout** to mark its position in the current 12-second
+loop. **Copy report** puts the report on the clipboard, and **Clear** removes
+the saved entries. Recording is off by default. When enabled, up to 500
+entries are kept on the current device, including across reloads. The app
+makes no network requests with the report and captures no microphone data.
 
-```js
-(await import('./js/audio.js')).getPlaybackDiagnostics()
-```
+The report includes page lifecycle and audio recovery events. During
+playback it compares the audio and performance clocks every five seconds.
+It also records underruns when the browser exposes Web Audio playback
+statistics. Clock movement measures graph progress. Verifying continuous
+speaker or headphone output still needs a listening check.
 
-This returns context state, sample rate, reported latency and the last 32
-transport/context events. It is local-only, never persisted or sent, and contains
-no microphone recording. A `running` context is **not** proof that the physical
-output was continuous. Reloading clears the event history.
+The console's `getPlaybackDiagnostics()` snapshot continues to show the most
+recent 32 transport events from the current page, plus context state, sample
+rate and reported latency.
 
 For a useful comparison, record browser/version, operating system, speaker/wired/
 Bluetooth output, screen locked/unlocked, colour, volume, EQ, Still Field setting,

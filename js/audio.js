@@ -24,6 +24,7 @@
  */
 
 import {
+  BUFFER_DURATION,
   FADE_TIME,
   START_FADE_TIME,
   TYPE_SWITCH_FADE_IN,
@@ -68,6 +69,7 @@ const EQ_FILTERS = [
   ['highshelf', 3500],
 ];
 let sourceNode = null;
+let sourceStartedAt = 0;
 let sourceType = null;
 let stillEqLowNode = null;
 let stillEqMidNode = null;
@@ -114,12 +116,19 @@ const RESUME_STATUS = 'Interrupted · press Play to resume';
 const INTERRUPTED_STATUS = 'Audio interrupted · trying to resume';
 const STARTING_STATUS = 'Starting audio…';
 const playbackEvents = [];
+const playbackEventListeners = new Set();
 const PLAYBACK_EVENT_LIMIT = 32;
 
 function recordPlaybackEvent(event) {
   if (playbackEvents.length === PLAYBACK_EVENT_LIMIT) playbackEvents.shift();
-  playbackEvents.push({ event, at: Date.now(), contextTime: audioCtx?.currentTime ?? 0,
-    contextState: audioCtx?.state ?? 'uninitialised' });
+  const entry = { event, at: Date.now(), contextTime: audioCtx?.currentTime ?? 0,
+    contextState: audioCtx?.state ?? 'uninitialised' };
+  playbackEvents.push(entry);
+  if (!playbackEventListeners.size) return;
+  Object.freeze(entry);
+  for (const listener of playbackEventListeners) {
+    try { listener(entry); } catch { /* Diagnostic observers must not interrupt playback. */ }
+  }
 }
 
 /**
@@ -137,6 +146,18 @@ export function getPlaybackDiagnostics() {
     isPlaying,
     events: playbackEvents.map(event => ({ ...event })),
   };
+}
+
+/** Receive future transport events. The bounded diagnostic history stays separate. */
+export function subscribePlaybackEvents(fn) {
+  playbackEventListeners.add(fn);
+  return () => playbackEventListeners.delete(fn);
+}
+
+/** Seconds into the audible loop, measured from its most recent source start. */
+export function getNoiseLoopPosition() {
+  if ((!sourceNode && !fadingSourceNode) || !audioCtx || audioCtx.state === 'closed') return null;
+  return Math.max(0, audioCtx.currentTime - sourceStartedAt) % BUFFER_DURATION;
 }
 
 function playingStatus() {
@@ -186,6 +207,7 @@ function noteInterruption(job) {
     if (timerEndsAt && audioCtx) timerCeiling = Math.min(timerCeiling, timerGainAt(audioCtx.currentTime));
     if (audioCtx && audioCtx.state !== 'closed') rampEnvelope(0, 0);
     releaseWakeLock();
+    recordPlaybackEvent('recovery-active');
   }
   if (!job.gestureUsed) {
     document.addEventListener('pointerdown', recoverFromGesture, RECOVERY_CAPTURE);
@@ -235,6 +257,7 @@ function enterPassiveRecovery(job) {
   removeRecoveryGesture();
   isPlaying = false;
   releaseWakeLock();
+  recordPlaybackEvent('recovery-passive');
   setStatus(RESUME_STATUS);
   checkPassiveReturn(job);
 }
@@ -828,11 +851,13 @@ function startSource({ buffer, model, type } = generateSource()) {
   model.deltaRms = getEqDeltaRms(model, eqResponse);
   const trim = getEqTrim(model);
   let candidate = null;
+  let startedAt;
   try {
     candidate = audioCtx.createBufferSource();
     candidate.buffer = buffer;
     candidate.loop = true;
     candidate.connect(stillEqLowNode);
+    startedAt = audioCtx.currentTime;
     candidate.start();
     // The transport is muted here. Start with the new buffer's gain before
     // fading in and keep the previous model if preparation or start fails.
@@ -843,6 +868,7 @@ function startSource({ buffer, model, type } = generateSource()) {
   }
   disposeSource(sourceNode);
   sourceNode = candidate;
+  sourceStartedAt = startedAt;
   sourceType = type;
   sourceLevel = model;
   eqTrim = trim;

@@ -1235,3 +1235,29 @@ test('colour and recovery retain a partly elapsed timer fade, then overdue wake 
   instance.changeState('running');
   assert.equal(audio.getIsPlaying(), false);
 });
+
+test('diagnostics observers receive immutable events and the current loop position', async t => {
+  const audio = await freshAudio();
+  t.after(() => audio.stop(false));
+  const events = [];
+  const stopThrowing = audio.subscribePlaybackEvents(() => { throw new Error('broken diagnostics observer'); });
+  const unsubscribe = audio.subscribePlaybackEvents(event => events.push(event));
+  assert.equal(audio.getNoiseLoopPosition(), null);
+
+  const starting = audio.play();
+  instance.onBuffer = () => { instance.fixedTime = 1; };
+  await starting;
+  assert.equal(audio.getIsPlaying(), true);
+  assert.deepEqual(events.map(entry => entry.event).filter(event => event === 'source-start'), ['source-start']);
+  assert(events.every(Object.isFrozen));
+  assert.equal(audio.getNoiseLoopPosition(), 0);
+  instance.fixedTime = 15.5;
+  assert.equal(audio.getNoiseLoopPosition(), 2.5);
+
+  const recorded = events.length;
+  unsubscribe();
+  stopThrowing();
+  audio.stop(false);
+  assert.equal(audio.getNoiseLoopPosition(), null);
+  assert.equal(events.length, recorded);
+});

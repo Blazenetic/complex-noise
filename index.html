@@ -317,6 +317,24 @@
             </svg>
             <span>Reset to defaults</span>
           </button>
+
+          <details class="still-panel diagnostics-panel" id="diagnosticsPanel">
+            <summary>Diagnostics</summary>
+            <div class="still-panel-body">
+              <div class="still-toggle-row">
+                <span id="diagnosticsLabel">Record playback events</span>
+                <button type="button" class="still-switch" id="diagnosticsToggle" role="switch"
+                        aria-checked="false" aria-labelledby="diagnosticsLabel"></button>
+              </div>
+              <p class="diagnostics-note" id="diagnosticsCount">0 events saved on this device</p>
+              <div class="lab-chips">
+                <button type="button" class="lab-chip" id="diagnosticsMark" disabled>Heard a cutout</button>
+                <button type="button" class="lab-chip" id="diagnosticsCopy" disabled>Copy report</button>
+                <button type="button" class="lab-chip" id="diagnosticsClear" disabled>Clear</button>
+              </div>
+              <p class="diagnostics-note" id="diagnosticsFeedback" role="status" hidden></p>
+            </div>
+          </details>
         </div>
       </details>
     </div>

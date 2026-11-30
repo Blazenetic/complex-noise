@@ -921,7 +921,8 @@ main {
   flex-shrink: 0;
 }
 
-.timer-options.still-panel {
+.timer-options.still-panel,
+.diagnostics-panel.still-panel {
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -1542,6 +1543,11 @@ input[type="range"]:disabled {
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
   -webkit-tap-highlight-color: transparent;
+}
+
+.diagnostics-note {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
 }
 
 .lab-chip svg {

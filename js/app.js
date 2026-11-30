@@ -24,7 +24,7 @@
  * on "pause" after a timer fires.
  */
 
-import { PLAY_ICON, PAUSE_ICON, DEFAULTS, STORAGE_KEYS } from './constants.js';
+import { PLAY_ICON, PAUSE_ICON, DEFAULTS, STORAGE_KEYS, formatTimerDuration } from './constants.js';
 import * as audio from './audio.js';
 import * as stillField from './still-field.js';
 import * as theme from './theme.js';
@@ -55,6 +55,12 @@ const els = {
   timer: document.getElementById('timer'),
   timerValue: document.getElementById('timerValue'),
   timerPresets: document.querySelectorAll('[data-timer-hours]'),
+  timerCountdownRow: document.getElementById('timerCountdownRow'),
+  timerCountdown: document.getElementById('timerCountdown'),
+  timerExtend: document.getElementById('timerExtend'),
+  timerClockForm: document.getElementById('timerClockForm'),
+  timerStopAt: document.getElementById('timerStopAt'),
+  timerFadeSeconds: document.getElementById('timerFadeSeconds'),
   safetyNote: document.getElementById('safetyNote'),
   safetyDismiss: document.getElementById('safetyDismiss'),
   status: document.getElementById('status'),
@@ -199,30 +205,40 @@ const els = {
 // Helpers
 // ----------------------------------------------------------
 
-/** Format timer hours for display and aria-valuetext. */
-function formatTimerHours(hours) {
-  const h = Number(hours) || 0;
-  if (h <= 0) return 'Off';
-  if (h === 1) return '1 h';
-  // Keep half-hours tidy: 1.5 → "1.5 h", 2 → "2 h"
-  const label = Number.isInteger(h) ? String(h) : h.toFixed(1);
-  return `${label} h`;
-}
-
-/** Sync the timer range value, live readout, and ARIA attributes. */
-function updateTimerDisplay(hours) {
-  const h = Math.max(0, Number(hours) || 0);
-  if (els.timer) {
-    els.timer.value = String(h);
-    els.timer.setAttribute('aria-valuenow', String(h));
-    els.timer.setAttribute('aria-valuetext', formatTimerHours(h));
-  }
-  if (els.timerValue) {
-    els.timerValue.textContent = formatTimerHours(h);
-  }
+/** Render timer settings and the active wall-clock countdown together. */
+function updateTimerDisplay({ timerHours, timerStopAt, timerFadeSeconds, timerEndsAt, timerRemainingMs }) {
+  const hours = timerStopAt ? 0 : timerHours;
+  const selection = timerStopAt ? `Stop at ${timerStopAt}` : formatTimerDuration(hours * 3600000);
+  els.timer.value = String(hours);
+  els.timer.setAttribute('aria-valuenow', String(hours));
+  els.timer.setAttribute('aria-valuetext', selection);
+  setText(els.timerValue, selection);
   els.timerPresets.forEach(button => {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.timerHours) === h));
+    button.setAttribute('aria-pressed', String(!timerStopAt && Number(button.dataset.timerHours) === hours));
   });
+
+  // Preserve an unsubmitted time while unrelated audio state changes.
+  if (els.timerStopAt.defaultValue !== timerStopAt) {
+    els.timerStopAt.defaultValue = timerStopAt;
+    els.timerStopAt.value = timerStopAt;
+  }
+  const fadeValue = String(timerFadeSeconds);
+  if (els.timerFadeSeconds.defaultValue !== fadeValue || document.activeElement !== els.timerFadeSeconds) {
+    els.timerFadeSeconds.defaultValue = fadeValue;
+    els.timerFadeSeconds.value = fadeValue;
+  }
+
+  const active = timerEndsAt > 0 && timerRemainingMs > 0;
+  if (active) {
+    const deadline = new Date(timerEndsAt);
+    const hh = String(deadline.getHours()).padStart(2, '0');
+    const mm = String(deadline.getMinutes()).padStart(2, '0');
+    setText(els.timerCountdown, `Ends ${hh}:${mm} · ${formatTimerDuration(timerRemainingMs, true)} left`);
+  }
+  if (els.timerCountdownRow.hidden === active) {
+    els.timerCountdownRow.hidden = !active;
+    scheduleKeepOutMeasure();
+  }
 }
 
 // ----------------------------------------------------------
@@ -552,15 +568,15 @@ function renderAudio(state) {
   });
 
   // Status appears in both the main card and the minimised cluster
-  if (els.status) els.status.textContent = state.status;
-  if (els.minimisedStatus) els.minimisedStatus.textContent = state.status;
+  setText(els.status, state.status);
+  setText(els.minimisedStatus, state.status);
   renderOfflineUpdate();
 
   els.volume.setAttribute('aria-valuenow', String(state.volume));
   els.volume.setAttribute('aria-valuetext', `${Math.round(state.volume * 100)} percent`);
 
   // Keep the timer readout in sync when the engine changes the value
-  updateTimerDisplay(state.timerHours);
+  updateTimerDisplay(state);
 
   // Uptime is a display concern, so it is derived here rather than kept in the
   // engine. Only restart the clock on an actual stopped → playing transition;
@@ -754,7 +770,6 @@ function renderChrome(state) {
 function restoreControlValues() {
   els.volume.value = audio.getCurrentVolume();
 
-  updateTimerDisplay(audio.getTimerHours());
 
   const eq = audio.getStillEqValues();
   els.eqLow.value = eq.low;
@@ -843,6 +858,14 @@ function bindEvents() {
   els.timer.addEventListener('input', e => audio.setTimerHours(Number(e.target.value)));
   els.timerPresets.forEach(button => {
     button.addEventListener('click', () => audio.setTimerHours(Number(button.dataset.timerHours)));
+  });
+  els.timerClockForm.addEventListener('submit', event => {
+    event.preventDefault();
+    audio.setTimerStopAt(els.timerStopAt.value);
+  });
+  els.timerExtend.addEventListener('click', () => audio.extendTimer());
+  els.timerFadeSeconds.addEventListener('change', event => {
+    audio.setTimerFadeSeconds(event.target.valueAsNumber);
   });
 
   els.safetyDismiss.addEventListener('click', () => {

@@ -104,16 +104,39 @@
           <label for="timer">Sleep timer</label>
           <span id="timerValue" class="timer-value" aria-hidden="true">Off</span>
         </div>
-        <input type="range" id="timer" min="0" max="10" step="0.5" value="0"
+        <input type="range" id="timer" min="0" max="10" step="0.25" value="0"
                aria-label="Sleep timer duration in hours"
                aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" aria-valuetext="Off" />
       </div>
       <div class="timer-presets" role="group" aria-label="Sleep timer presets">
         <button type="button" data-timer-hours="0" aria-pressed="true">Off</button>
+        <button type="button" data-timer-hours="0.25" aria-pressed="false">15 min</button>
         <button type="button" data-timer-hours="0.5" aria-pressed="false">30 min</button>
-        <button type="button" data-timer-hours="1" aria-pressed="false">1 h</button>
-        <button type="button" data-timer-hours="2" aria-pressed="false">2 h</button>
+        <button type="button" data-timer-hours="0.75" aria-pressed="false">45 min</button>
+        <button type="button" data-timer-hours="1" aria-pressed="false">60 min</button>
+        <button type="button" data-timer-hours="1.5" aria-pressed="false">1.5 h</button>
+        <button type="button" data-timer-hours="8" aria-pressed="false">8 h</button>
       </div>
+      <div class="timer-countdown" id="timerCountdownRow" hidden>
+        <p id="timerCountdown"></p>
+        <button class="timer-action" id="timerExtend" type="button" aria-label="Extend timer by 15 minutes">+15 min</button>
+      </div>
+      <details class="still-panel timer-options" id="timerOptions">
+        <summary>Timer options</summary>
+        <div class="still-panel-body">
+          <form class="timer-clock-form" id="timerClockForm">
+            <label class="timer-option">
+              Stop at
+              <input id="timerStopAt" type="time" required value="" />
+            </label>
+            <button class="timer-action" type="submit">Set time</button>
+          </form>
+          <label class="timer-option timer-fade-option">
+            Fade length (seconds)
+            <input id="timerFadeSeconds" type="number" min="10" max="300" step="1" value="60" />
+          </label>
+        </div>
+      </details>
     </div>
 
     <div class="controls">

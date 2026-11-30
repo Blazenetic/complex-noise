@@ -532,13 +532,51 @@ export function registerThemeAndStatsCases(test) {
   });
 
   test('sleep timer presets and the duration slider stay in sync', async page => {
+    const presets = page.getByRole('group', { name: 'Sleep timer presets' }).getByRole('button');
+    assertEqual((await presets.allTextContents()).join(', '), 'Off, 15 min, 30 min, 45 min, 60 min, 1.5 h, 8 h',
+      'offer the requested preset choices');
     const oneHour = page.locator('[data-timer-hours="1"]');
     await oneHour.click();
     assertEqual(await page.inputValue('#timer'), '1', 'preset should update the duration');
     assertEqual(await oneHour.getAttribute('aria-pressed'), 'true', 'selected preset should read pressed');
-    await page.locator('#timer').press('ArrowRight');
-    assertEqual(await page.inputValue('#timer'), '1.5', 'slider should still offer intermediate durations');
+    const slider = page.locator('#timer');
+    await slider.press('ArrowRight');
+    assertEqual(await slider.inputValue(), '1.25', 'a keyboard step adds 15 minutes');
+    assertEqual(await slider.getAttribute('aria-valuetext'), '1 h 15 min', 'screen readers get hours and minutes');
     assertEqual(await oneHour.getAttribute('aria-pressed'), 'false', 'intermediate duration should clear the preset');
+    assert(await page.locator('#timerCountdownRow').isHidden(), 'a duration setting alone does not arm a countdown');
+  });
+
+  test('sleep timer options arm a local stop time, extend it and save the fade', async page => {
+    await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 0, 2, 1, 2).getTime()));
+    const options = page.locator('#timerOptions > summary');
+    await options.click();
+    assertEqual(await page.inputValue('#timerFadeSeconds'), '60', 'fade defaults to 60 seconds');
+    await page.locator('#timerFadeSeconds').fill('90');
+    await page.locator('#timerFadeSeconds').press('Tab');
+    await page.locator('#timerStopAt').fill('02:14');
+    // A subscribed audio render must preserve an unapplied native time input.
+    await page.evaluate(async () => (await import('/js/audio.js')).setVolume(0.2));
+    assertEqual(await page.inputValue('#timerStopAt'), '02:14', 'pending time survives other setting changes');
+    await page.getByRole('button', { name: 'Set time' }).click();
+    assertEqual(await page.locator('#timer').getAttribute('aria-valuetext'), 'Stop at 02:14',
+      'the active clock choice is announced');
+    assertEqual(await page.locator('[data-timer-hours="0"]').getAttribute('aria-pressed'), 'false',
+      'clock mode must not show Off selected');
+    await options.click();
+    await clickPlay(page);
+    await until(page, () => document.getElementById('timerCountdown').textContent === 'Ends 02:14 · 1 h 12 m left',
+      12000, 'Play arms the clock timer and renders its countdown');
+
+    await page.getByRole('button', { name: 'Extend timer by 15 minutes' }).click();
+    assertEqual(await page.locator('#timerCountdown').textContent(), 'Ends 02:29 · 1 h 27 m left',
+      'extension uses the active deadline');
+    await page.locator('[data-timer-hours="0"]').click();
+    assert(await page.locator('#timerCountdownRow').isHidden(), 'Off removes the countdown and extend control');
+    assertEqual(await page.locator('#timerStopAt').inputValue(), '', 'Off clears the stop-at choice');
+
+    await page.reload();
+    assertEqual(await page.inputValue('#timerFadeSeconds'), '90', 'fade setting survives reload');
   });
 
 }

@@ -134,7 +134,7 @@ function recordPlaybackEvent(event) {
 /**
  * Bounded, local-only transport evidence for investigating intermittent sound.
  * Context state is not an output recording: a running context can still suffer
- * device/OS dropouts. No microphone, persistence, polling or network is used.
+ * device/OS dropouts. This snapshot reads the page's in-memory history.
  * @returns {object} a detached diagnostic snapshot
  */
 export function getPlaybackDiagnostics() {

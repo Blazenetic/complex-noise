@@ -531,6 +531,55 @@ export function registerThemeAndStatsCases(test) {
     assert(await note.isHidden(), 'dismissing should survive reload');
   });
 
+  test('playback diagnostics opt in, copy a cutout mark and clear saved entries', async page => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async text => { window.testDiagnosticReport = JSON.parse(text); } },
+      });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await until(page, () => window.complexNoiseStill, 12000, 'app initialises');
+
+    const openDiagnostics = async () => {
+      await page.locator('#labPanel > summary').click();
+      await page.locator('#diagnosticsPanel > summary').click();
+    };
+    await openDiagnostics();
+    const record = page.getByRole('switch', { name: 'Record playback events' });
+    const mark = page.getByRole('button', { name: 'Heard a cutout' });
+    const copy = page.getByRole('button', { name: 'Copy report' });
+    const count = page.locator('#diagnosticsCount');
+    assertEqual(await record.getAttribute('aria-checked'), 'false', 'recording starts off');
+    assert(await mark.isDisabled() && await copy.isDisabled(), 'no report actions are available on a fresh profile');
+
+    await record.click();
+    assertEqual(await record.getAttribute('aria-checked'), 'true', 'the switch opts in');
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'playback starts');
+    await mark.click();
+    await copy.click();
+    await until(page, () => window.testDiagnosticReport, 5000, 'the clipboard received a report');
+    const report = await page.evaluate(() => window.testDiagnosticReport);
+    assertEqual(report.version, 1, 'report has a version');
+    assert(report.entries.some(entry => entry.event === 'source-start'), 'the report receives real transport events');
+    const cutout = report.entries.find(entry => entry.event === 'cutout');
+    assert(Number.isFinite(cutout?.loopPosition) && cutout.loopPosition >= 0 && cutout.loopPosition < 12,
+      'the cutout names a position within the loop');
+    assertEqual(await page.locator('#diagnosticsFeedback').textContent(), 'Report copied', 'copy feedback is visible');
+
+    await page.reload({ waitUntil: 'load' });
+    await openDiagnostics();
+    assertEqual(await record.getAttribute('aria-checked'), 'true', 'the opt-in survives reload');
+    assert(await copy.isEnabled(), 'the saved report survives reload');
+    await record.click();
+    assert(await mark.isDisabled() && await copy.isEnabled(), 'turning recording off leaves the saved report available');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    assertEqual(await count.textContent(), '0 events saved on this device', 'Clear empties the report');
+    assert(await copy.isDisabled(), 'the cleared report cannot be copied');
+    assertEqual(await storage(page, 'complexNoise_diagnosticsEntries'), '[]', 'Clear persists immediately');
+  });
+
   test('sleep timer presets and the duration slider stay in sync', async page => {
     const presets = page.getByRole('group', { name: 'Sleep timer presets' }).getByRole('button');
     assertEqual((await presets.allTextContents()).join(', '), 'Off, 15 min, 30 min, 45 min, 60 min, 1.5 h, 8 h',

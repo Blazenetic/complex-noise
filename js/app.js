@@ -26,6 +26,7 @@
 
 import { PLAY_ICON, PAUSE_ICON, DEFAULTS, STORAGE_KEYS, formatTimerDuration } from './constants.js';
 import * as audio from './audio.js';
+import { initDiagnostics } from './diagnostics.js';
 import * as stillField from './still-field.js';
 import * as theme from './theme.js';
 import * as uiChrome from './ui-chrome.js';
@@ -93,6 +94,12 @@ const els = {
   fieldEdgeToggle: document.getElementById('fieldEdgeToggle'),
   fieldOverlayValue: document.getElementById('fieldOverlayValue'),
   fieldLabReset: document.getElementById('fieldLabReset'),
+  diagnosticsToggle: document.getElementById('diagnosticsToggle'),
+  diagnosticsCount: document.getElementById('diagnosticsCount'),
+  diagnosticsMark: document.getElementById('diagnosticsMark'),
+  diagnosticsCopy: document.getElementById('diagnosticsCopy'),
+  diagnosticsClear: document.getElementById('diagnosticsClear'),
+  diagnosticsFeedback: document.getElementById('diagnosticsFeedback'),
   /** Floating restore button — only visible when chrome is hidden. */
   chromeToggle: document.getElementById('uiChromeToggle'),
   /** Dedicated minimise action button inside the Still Field card. */
@@ -854,9 +861,13 @@ function bindMediaSession() {
 // ----------------------------------------------------------
 // Event listeners — these only call into state modules
 // ----------------------------------------------------------
-function bindEvents() {
+function bindEvents(diagnostics) {
   els.playBtn.addEventListener('click', togglePlayback);
   els.offlineUpdate.addEventListener('click', offline.acceptUpdate);
+  bindSwitch(els.diagnosticsToggle, () => diagnostics.setEnabled(!diagnostics.getState().enabled));
+  els.diagnosticsMark.addEventListener('click', diagnostics.markCutout);
+  els.diagnosticsCopy.addEventListener('click', diagnostics.copyReport);
+  els.diagnosticsClear.addEventListener('click', diagnostics.clear);
   if (els.minimisedPlayBtn) {
     els.minimisedPlayBtn.addEventListener('click', togglePlayback);
   }
@@ -1079,9 +1090,10 @@ function boot() {
   // Apply the persisted theme before anything measures colours.
   theme.applyStillTheme(theme.getStillTheme());
 
+  const diagnostics = initDiagnostics(audio);
   restoreControlValues();
   renderSafetyNote();
-  bindEvents();
+  bindEvents(diagnostics);
 
   refreshSparkColors();
   stillField.initStillField(els.fieldCanvas, els.fieldInfoCanvas);
@@ -1093,6 +1105,7 @@ function boot() {
   theme.subscribe(renderTheme);
   uiChrome.subscribe(renderChrome);
   offline.subscribe(renderOfflineUpdate);
+  diagnostics.subscribe(renderDiagnostics);
 
   // Measure synchronously rather than on the next animation frame: the render
   // loop starts inside initStillField(), and its first frame would otherwise
@@ -1123,6 +1136,24 @@ function boot() {
     // simulated suspend without waiting an hour to find out.
     getTimerRemainingMs: audio.getTimerRemainingMs,
   };
+}
+
+function renderDiagnostics({ enabled, entryCount, copyStatus }) {
+  els.diagnosticsToggle.setAttribute('aria-checked', String(enabled));
+  els.diagnosticsMark.disabled = !enabled;
+  els.diagnosticsCopy.disabled = entryCount === 0;
+  els.diagnosticsClear.disabled = entryCount === 0;
+  const noun = entryCount === 1 ? 'event' : 'events';
+  setText(els.diagnosticsCount, `${entryCount} ${noun} saved on this device`);
+
+  const feedback = copyStatus === 'copied' ? 'Report copied'
+    : copyStatus === 'failed' ? 'Could not copy the report' : '';
+  const hidden = feedback === '';
+  if (els.diagnosticsFeedback.hidden !== hidden) {
+    els.diagnosticsFeedback.hidden = hidden;
+    scheduleKeepOutMeasure();
+  }
+  setText(els.diagnosticsFeedback, feedback);
 }
 
 function renderOfflineUpdate() {

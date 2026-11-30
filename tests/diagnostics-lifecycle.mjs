@@ -168,20 +168,22 @@ test('records lifecycle and transport without collecting device details', async 
   f.mediaDevices.dispatchEvent(new Event('devicechange'));
   f.transport({ event: 'context-state', at: 123, contextState: 'interrupted', contextTime: 1,
     deviceId: 'private', label: 'private' });
-  f.transport({ event: 'recovery-confirmed', at: 124, contextState: 'running', contextTime: 2 });
+  f.transport({ event: 'recovery-active', at: 124, contextState: 'interrupted', contextTime: 1 });
+  f.transport({ event: 'recovery-passive', at: 125, contextState: 'interrupted', contextTime: 1 });
+  f.transport({ event: 'recovery-confirmed', at: 126, contextState: 'running', contextTime: 2 });
   assert.equal(f.timeouts.size, 1);
   f.flush();
   const saved = JSON.parse(f.stored.get(diagnosticsEntries));
   assert.deepEqual(saved.map(entry => entry.event), [
     'visibilitychange', 'pagehide', 'freeze', 'resume', 'pageshow', 'devicechange',
-    'context-state', 'recovery-confirmed',
+    'context-state', 'recovery-active', 'recovery-passive', 'recovery-confirmed',
   ]);
-  assert.deepEqual(saved.at(-2), { event: 'context-state', at: 123,
+  assert.deepEqual(saved.at(-4), { event: 'context-state', at: 123,
     contextTime: 1, contextState: 'interrupted' });
   d.setEnabled(false);
   f.page.dispatchEvent(new Event('pageshow'));
   f.mediaDevices.dispatchEvent(new Event('devicechange'));
-  assert.equal(d.getState().entryCount, 8);
+  assert.equal(d.getState().entryCount, 10);
 });
 
 test('bounds and sanitizes retained entries on restore and append', async t => {

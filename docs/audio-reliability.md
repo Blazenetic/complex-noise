@@ -236,6 +236,8 @@ loop. **Copy report** puts the report on the clipboard, and **Clear** removes
 the saved entries. Recording is off by default. When enabled, up to 500
 entries are kept on the current device, including across reloads. The app
 makes no network requests with the report and captures no microphone data.
+Each tab keeps its own report while open. If several tabs are recording, the
+most recent save is the report restored on reload.
 
 The report includes page lifecycle and audio recovery events. During
 playback it compares the audio and performance clocks every five seconds.

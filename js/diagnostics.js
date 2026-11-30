@@ -6,7 +6,8 @@ const MAX_STORED_LENGTH = 256_000;
 const HEARTBEAT_MS = 5000;
 const SAVE_DELAY_MS = 1000;
 const AUDIO_EVENTS = new Set([
-  'context-state', 'recovery-confirmed', 'context-created', 'resume-request',
+  'context-state', 'recovery-active', 'recovery-passive', 'recovery-confirmed',
+  'context-created', 'resume-request',
   'resume-timeout', 'resume-failed', 'context-rebuilt', 'source-start',
   'source-start-failed', 'stop', 'source-switch-failed',
 ]);

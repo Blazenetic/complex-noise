@@ -2,6 +2,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerPlaybackCases, registerWakeLockAndTimerCases } from './cases/audio.mjs';
+import { registerSampleRateCases } from './cases/sample-rate.mjs';
 import { registerBootCases, registerThemeAndStatsCases, registerMobileCases, registerTouchTargetCases } from './cases/ui.mjs';
 import { registerFieldCases } from './cases/field.mjs';
 import { registerHudCases } from './cases/hud.mjs';
@@ -65,6 +66,7 @@ registerNode(registerFieldAndHudUnits);
 registerBrowser(registerHudCases, true);
 registerBrowser(registerThemeAndStatsCases);
 registerBrowser(registerPlaybackCases);
+registerBrowser(registerSampleRateCases);
 registerBrowser(registerMediaSessionCases);
 registerNode(registerNoiseUnits);
 registerBrowser(registerWakeLockAndTimerCases);

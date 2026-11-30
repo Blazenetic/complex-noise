@@ -5,6 +5,7 @@ import { registerPlaybackCases, registerWakeLockAndTimerCases } from './cases/au
 import { registerBootCases, registerThemeAndStatsCases, registerMobileCases, registerTouchTargetCases } from './cases/ui.mjs';
 import { registerFieldCases } from './cases/field.mjs';
 import { registerHudCases } from './cases/hud.mjs';
+import { registerMediaSessionCases } from './cases/media-session.mjs';
 import { registerPersistenceCases, registerStorageRecoveryCases } from './cases/storage.mjs';
 import { registerFieldAndHudUnits, registerNoiseUnits } from './cases/unit.mjs';
 import { browserTypes } from './lib/browser.mjs';
@@ -64,6 +65,7 @@ registerNode(registerFieldAndHudUnits);
 registerBrowser(registerHudCases, true);
 registerBrowser(registerThemeAndStatsCases);
 registerBrowser(registerPlaybackCases);
+registerBrowser(registerMediaSessionCases);
 registerNode(registerNoiseUnits);
 registerBrowser(registerWakeLockAndTimerCases);
 registerBrowser(registerPersistenceCases);

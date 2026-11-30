@@ -160,6 +160,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Keep repeated taps on controls from selecting their labels. */
+button,
+summary,
+input[type="range"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 html, body {
   height: 100%;
   background: var(--bg);
@@ -1289,7 +1298,6 @@ input[type="range"]:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  user-select: none;
   min-height: 48px;
 }
 

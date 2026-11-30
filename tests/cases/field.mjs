@@ -41,17 +41,19 @@ export function registerFieldCases(test) {
       node.y = -24;
       population.links[1] = 0.5;
       resize(973, 644);
-      const uniform = { x: node.x, y: node.y, link: population.links[1] };
+      const sample = () => ({
+        x: node.x, y: node.y, link: population.links[1],
+        count: population.nodes.length, sameNode: population.nodes[0] === node,
+      });
+      const uniform = sample();
       population.links[1] = 0.5;
       resize(973, 645);
-      return {
-        count,
-        finalCount: population.nodes.length,
-        uniform,
-        aspect: { x: node.x, y: node.y, link: population.links[1] },
-      };
+      return { count, uniform, aspect: sample() };
     });
-    assertEqual(result.finalCount, result.count, 'this fixture should keep the node count constant');
+    for (const sample of [result.uniform, result.aspect]) {
+      assertEqual(sample.count, result.count, 'each resize must keep this fixture at the same node count');
+      assert(sample.sameNode, 'each resize should retain the live node whose position is measured');
+    }
     assertEqual(result.uniform.link, 0.5, 'uniform scaling should retain the link envelope');
     assert(Math.abs(result.uniform.x - 14) < 1e-12 && Math.abs(result.uniform.y + 28) < 1e-12,
       'uniform scaling should rescale both node coordinates');
@@ -654,6 +656,127 @@ export function registerFieldCases(test) {
     });
     assert(reseed.after.nodes > 0, 're-seeding must leave a populated field');
     assertEqual(reseed.after.nodes, reseed.before.nodes, 're-seeding must not change the node target');
+  });
+
+  test('renderer invariant: visibility and near-zero intensity stop frame scheduling', async page => {
+    const result = await page.evaluate(async () => {
+      const { startLoop, stopLoop } = await import('/js/still-field/loop.js');
+      const field = await import('/js/still-field.js');
+      const { clock } = await import('/js/still-field/clock.js');
+      stopLoop();
+      field.setStillFieldNerd(false);
+      const request = window.requestAnimationFrame;
+      const cancel = window.cancelAnimationFrame;
+      const pending = new Map();
+      let nextId = 0;
+      window.requestAnimationFrame = callback => {
+        pending.set(++nextId, callback);
+        return nextId;
+      };
+      window.cancelAnimationFrame = id => pending.delete(id);
+      const setVisibility = value => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      const step = () => {
+        const [id, callback] = pending.entries().next().value;
+        pending.delete(id);
+        const before = clock.real;
+        callback(performance.now() + 100);
+        return clock.real - before;
+      };
+      try {
+        startLoop();
+        const visible = pending.size;
+        setVisibility('hidden');
+        const hidden = pending.size;
+        field.startStillFieldLoop();
+        const hiddenAfterStart = pending.size;
+        setVisibility('visible');
+        const resumed = pending.size;
+        const stopped = [0.01, 0].map(intensity => {
+          field.setStillFieldIntensity(intensity);
+          const elapsed = pending.size ? step() : 0;
+          const remaining = pending.size;
+          field.setStillFieldIntensity(0.02);
+          const restarted = pending.size;
+          const restartedElapsed = step();
+          return { intensity, elapsed, remaining, restarted, restartedElapsed };
+        });
+        return { visible, hidden, hiddenAfterStart, resumed, stopped };
+      } finally {
+        stopLoop();
+        delete document.visibilityState;
+        window.requestAnimationFrame = request;
+        window.cancelAnimationFrame = cancel;
+      }
+    });
+    assertEqual(result.visible, 1, 'the active renderer should have a frame queued');
+    assertEqual(result.hidden, 0, 'hiding the page should cancel the queued frame');
+    assertEqual(result.hiddenAfterStart, 0, 'an explicit start while hidden should leave the queue empty');
+    assertEqual(result.resumed, 1, 'showing the page should queue a frame again');
+    for (const sample of result.stopped) {
+      assertEqual(sample.elapsed, 0, `intensity ${sample.intensity} should halt the simulation`);
+      assertEqual(sample.remaining, 0, `intensity ${sample.intensity} should leave no frame queued`);
+      assertEqual(sample.restarted, 1, 'raising intensity above the threshold should queue one frame');
+      assert(sample.restartedElapsed > 0, 'the restarted frame should advance simulation');
+    }
+  });
+
+  test('renderer invariant: reduced motion slows drift and suppresses glow while keeping nodes visible', async page => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    const sample = () => page.evaluate(async () => {
+      const { startLoop, stopLoop } = await import('/js/still-field/loop.js');
+      const { clock } = await import('/js/still-field/clock.js');
+      const { settings } = await import('/js/still-field/settings.js');
+      const { drawNodes } = await import('/js/still-field/node-pass.js');
+      stopLoop();
+      const request = window.requestAnimationFrame;
+      const cancel = window.cancelAnimationFrame;
+      let pending;
+      window.requestAnimationFrame = callback => { pending = callback; return 1; };
+      window.cancelAnimationFrame = () => { pending = null; };
+      try {
+        startLoop();
+        const { real, drift } = clock;
+        pending(performance.now() + 100);
+        const driftFraction = (clock.drift - drift) / ((clock.real - real) * settings.speed);
+
+        // Every fixture node qualifies for glow. Record actual fill calls so
+        // the cap and fallback remain observable even if telemetry is wrong.
+        const nodes = Array.from({ length: 12 }, (_, sx) => ({
+          sx, sy: 10, energy: 0.9, fade: 1, scale: 1,
+        }));
+        const ctx = new window.OffscreenCanvas(24, 24).getContext('2d');
+        const fills = [];
+        let x;
+        const arc = ctx.arc.bind(ctx);
+        const fill = ctx.fill.bind(ctx);
+        ctx.arc = (sx, ...args) => { x = sx; arc(sx, ...args); };
+        ctx.fill = () => { fills.push({ x, glow: ctx.shadowBlur > 0 }); fill(); };
+        drawNodes(ctx, nodes, nodes.length);
+        return { driftFraction, fills };
+      } finally {
+        stopLoop();
+        window.requestAnimationFrame = request;
+        window.cancelAnimationFrame = cancel;
+      }
+    });
+    const reduced = await sample();
+    const view = await page.evaluateHandle(async () => (await import('/js/still-field/view.js')).view);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForFunction(view => !view.reducedMotion, view, { polling: 100, timeout: 5000 });
+    const normal = await sample();
+
+    assert(Math.abs(reduced.driftFraction - 0.35) < 1e-9, 'reduced motion should run at 35% of the selected drift speed');
+    assert(Math.abs(normal.driftFraction - 1) < 1e-9, 'normal motion should restore the selected drift speed');
+    assertEqual(reduced.fills.filter(fill => fill.glow).length, 0, 'reduced motion should paint without blur');
+    assertEqual(normal.fills.filter(fill => fill.glow).length, 10, 'only ten eligible nodes should paint with blur');
+    for (const { fills } of [reduced, normal]) {
+      assertEqual(fills.map(fill => fill.x).sort((a, b) => a - b).join(','),
+        '0,1,2,3,4,5,6,7,8,9,10,11', 'every eligible node should paint exactly once, including nodes beyond the glow cap');
+    }
   });
 
   test('Still Field frame cap preserves cadence across display refresh rates', async page => {

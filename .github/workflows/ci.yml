@@ -36,7 +36,7 @@ jobs:
       code: ${{ steps.decide.outputs.code }}
       reason: ${{ steps.decide.outputs.reason }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The diff needs both sides of the comparison. Actions checks out a
           # single commit by default, and diffing against a base that was never
@@ -125,6 +125,11 @@ jobs:
           CODE=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
+            # The hosted map needs a fresh artifact when it changes on main.
+            if [ "$EVENT" = "push" ] && [ "$file" = "docs/architecture-map.html" ]; then
+              CODE=true
+              break
+            fi
             case "$file" in
               docs/*|*.md|LICENSE|.gitignore) ;;
               *) CODE=true; break ;;
@@ -143,9 +148,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
           cache: npm
@@ -161,7 +166,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -224,3 +229,56 @@ jobs:
             exit 1
           fi
           echo "Browser smoke tests passed."
+
+  package-pages:
+    name: Package GitHub Pages
+    needs: [test, ci]
+    # CI can report success for an intentional skip. Require the browser job
+    # itself to have passed before publishing an artifact.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.test.result == 'success' && needs.ci.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Stage and validate the site
+        run: python3 scripts/package-pages.py . _site
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: package-pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.package-pages.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # The owner controls the cutover in Settings → Pages. The first green
+      # main run can package the site while the branch publisher is still live.
+      - name: Read the Pages publishing source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build_type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          echo "build_type=$build_type" >> "$GITHUB_OUTPUT"
+          if [ "$build_type" != "workflow" ]; then
+            echo "The Pages source is $build_type. Deployment awaits the owner's switch to GitHub Actions." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Deploy the validated artifact
+        id: deployment
+        if: steps.source.outputs.build_type == 'workflow'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

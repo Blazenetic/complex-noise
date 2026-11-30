@@ -111,7 +111,8 @@ const edgeSlotX = new Float32Array(MAX_EDGE_LABELS);
 const edgeSlotY = new Float32Array(MAX_EDGE_LABELS);
 const edgeSlotAngle = new Float32Array(MAX_EDGE_LABELS);
 const edgeSlotLength = new Float32Array(MAX_EDGE_LABELS);
-const edgeSlotDistance = new Uint16Array(MAX_EDGE_LABELS);
+const edgeSlotDistance = new Float64Array(MAX_EDGE_LABELS);
+const edgeSlotRadius = new Float64Array(MAX_EDGE_LABELS);
 const edgeSlotDegrees = new Int16Array(MAX_EDGE_LABELS);
 const edgeSlotDz = new Uint8Array(MAX_EDGE_LABELS);
 const edgeSlotStrength = new Float32Array(MAX_EDGE_LABELS);
@@ -122,44 +123,16 @@ const edgeSlotEnergy = new Uint8Array(MAX_EDGE_LABELS);   // mean E, 0–100
 const edgeSlotDeltaE = new Uint8Array(MAX_EDGE_LABELS);   // |ΔE|, 0–100
 const edgeSlotDegrees2 = new Uint8Array(MAX_EDGE_LABELS); // summed endpoint degree
 
-/**
- * Quantised text, built once and then only looked up.
- *
- * A dimension's value changes every frame; its *string* must not be rebuilt
- * every frame, so every kind reads out of a table indexed by the quantised
- * measurement. There are four kinds of dimension, so there are four families of
- * table, and together they are 5,034 strings.
- *
- * ## Why they are built on first draw rather than at module load
- *
- * They used to be built when this file was imported — which is at boot, for
- * every visitor. A session with Stats or edge dimensions disabled never reaches
- * the first draw; the default session still does. Measured on a desktop
- * Chromium: **5,034 strings, ~0.3 ms** of construction (0.1–3.9 ms across runs,
- * the spread being when the collector notices).
- *
- * That is not a large number and this note is not going to pretend it is. The
- * argument for moving it is that it is 0.3 ms and five thousand live objects on
- * the import path of a page whose first job is to start playing audio, even when
- * the overlay is disabled. What it costs instead is one boolean test per frame
- * in `drawEdgeAnnotations()`, which is unmeasurable. Where a cost is small either
- * way, put it where it is conditional.
- *
- * The measurement capacity is named independently of either table. Distance and
- * radius share the same unit and the renderer guarantees a linked pair's
- * distance is no greater than `world.linkRadius`, so one checked bound covers
- * both. The table length is derived from that inclusive maximum rather than
- * repeating the old magic `2001`.
- */
-export const EDGE_MEASUREMENT_MAX = 2000;
-export const EDGE_MEASUREMENT_TEXT_LEN = EDGE_MEASUREMENT_MAX + 1;
+// Grow in bands so a reach slider drag or a resize can reuse the previous
+// high-water mark. Capacity includes both zero and the highest index.
+const EDGE_MEASUREMENT_BAND = 256;
+const DISTANCE_TEXT = [];
+const RADIUS_TEXT = [];
 const ANGLE_TEXT_LEN = 361;
 const DEGREE_TEXT_LEN = 65;
 /** `prefix` + a 0.00–1.00 value, for every hundredth. */
 const UNIT_TEXT_LEN = 101;
 
-let DISTANCE_TEXT = null;
-let RADIUS_TEXT = null;
 let ANGLE_TEXT = null;
 let DZ_TEXT = null;
 let STRENGTH_TEXT = null;
@@ -168,26 +141,15 @@ let REACH_TEXT = null;
 let ENERGY_TEXT = null;
 let DELTA_E_TEXT = null;
 let DEGREE_TEXT = null;
-let checkedLinkRadius = NaN;
+let tableBytes = 0;
 
-/**
- * Fail before an edge measurement could be printed outside the table.
- *
- * `Math.round` defines what the reader sees, so values below the half-unit
- * boundary remain representable while the first value that would need a new
- * string is rejected.
- */
-export function assertEdgeMeasurementBound(maximum) {
-  if (!Number.isFinite(maximum) || Math.round(maximum) > EDGE_MEASUREMENT_MAX) {
-    throw new RangeError(
-      `Edge measurement table ends at ${EDGE_MEASUREMENT_MAX} u; received ${maximum} u`,
-    );
-  }
+/** Retained text table estimate: 8 bytes per array entry and 2 per code unit. */
+export function edgeTableBytes() {
+  return tableBytes;
 }
 
-/** Quantise one representable measurement into its allocation-free table index. */
-export function edgeMeasurementIndex(value) {
-  return clamp(Math.round(value), 0, EDGE_MEASUREMENT_MAX);
+function textEntryBytes(text) {
+  return 8 + 2 * text.length;
 }
 
 function unitTable(prefix) {
@@ -196,19 +158,21 @@ function unitTable(prefix) {
   return out;
 }
 
-/**
- * Build the tables if they do not exist yet. Called once from the paint, which
- * is the first moment any of these strings can reach a screen.
- */
-function ensureEdgeTables() {
-  if (DISTANCE_TEXT && checkedLinkRadius === world.linkRadius) return;
-  assertEdgeMeasurementBound(world.linkRadius);
-  checkedLinkRadius = world.linkRadius;
-  if (DISTANCE_TEXT) return;
-  DISTANCE_TEXT = new Array(EDGE_MEASUREMENT_TEXT_LEN);
-  for (let i = 0; i < EDGE_MEASUREMENT_TEXT_LEN; i++) DISTANCE_TEXT[i] = `${i} u`;
-  RADIUS_TEXT = new Array(EDGE_MEASUREMENT_TEXT_LEN);
-  for (let i = 0; i < EDGE_MEASUREMENT_TEXT_LEN; i++) RADIUS_TEXT[i] = `r ${i} u`;
+/** Grow before paint so samples taken during the link pass retain their value. */
+function ensureEdgeTables(radius) {
+  const required = Math.ceil(radius);
+  if (required >= DISTANCE_TEXT.length) {
+    const capacity = Math.ceil(required / EDGE_MEASUREMENT_BAND) * EDGE_MEASUREMENT_BAND;
+    for (let i = DISTANCE_TEXT.length; i <= capacity; i++) {
+      const distance = `${i} u`;
+      const reach = `r ${i} u`;
+      DISTANCE_TEXT.push(distance);
+      RADIUS_TEXT.push(reach);
+      tableBytes += textEntryBytes(distance) + textEntryBytes(reach);
+    }
+  }
+
+  if (ANGLE_TEXT) return;
   ANGLE_TEXT = new Array(ANGLE_TEXT_LEN);
   for (let i = 0; i < ANGLE_TEXT_LEN; i++) ANGLE_TEXT[i] = `θ ${i - 180}°`;
   DZ_TEXT = unitTable('Δz ');
@@ -219,6 +183,11 @@ function ensureEdgeTables() {
   DELTA_E_TEXT = unitTable('ΔE ');
   DEGREE_TEXT = new Array(DEGREE_TEXT_LEN);
   for (let i = 0; i < DEGREE_TEXT_LEN; i++) DEGREE_TEXT[i] = `deg ${i}`;
+
+  for (const table of [ANGLE_TEXT, DZ_TEXT, STRENGTH_TEXT, TARGET_TEXT,
+    REACH_TEXT, ENERGY_TEXT, DELTA_E_TEXT, DEGREE_TEXT]) {
+    for (const text of table) tableBytes += textEntryBytes(text);
+  }
 }
 
 /** Free every slot. Used when the population or the setting changes shape. */
@@ -336,7 +305,8 @@ function writeEdgeSlot(s, a, b, ax, ay, bx, by, distance, target, strength) {
   edgeSlotY[s] = (ay + by) * 0.5;
   edgeSlotAngle[s] = angle;
   edgeSlotLength[s] = Math.sqrt(dx * dx + dy * dy);
-  edgeSlotDistance[s] = edgeMeasurementIndex(distance);
+  edgeSlotDistance[s] = Math.round(distance);
+  edgeSlotRadius[s] = Math.round(world.linkRadius);
   edgeSlotDegrees[s] = clamp(Math.round(angle * RAD_TO_DEG), -180, 180);
   edgeSlotDz[s] = clamp(Math.round(Math.abs(a.z - b.z) * 100), 0, 100);
   edgeSlotStrength[s] = strength;
@@ -354,7 +324,12 @@ function writeEdgeSlot(s, a, b, ax, ay, bx, by, distance, target, strength) {
  * @returns {number} how many were drawn, for the stats readout
  */
 export function drawEdgeAnnotations(ctx, dt) {
-  ensureEdgeTables();
+  const radius = world.linkRadius;
+  if (!Number.isFinite(radius) || radius < 0) {
+    resetEdgeSlots();
+    return 0;
+  }
+  ensureEdgeTables(radius);
   const attackK = 1 - Math.exp(-EDGE_LABEL_ATTACK * dt);
   const releaseK = 1 - Math.exp(-EDGE_LABEL_RELEASE * dt);
   let shown = 0;
@@ -439,7 +414,7 @@ export function drawEdgeAnnotations(ctx, dt) {
       right = DZ_TEXT[edgeSlotDz[s]];
     } else if (kind === EDGE_KIND_REACH) {
       lead = REACH_TEXT[edgeSlotReach[s]];
-      left = RADIUS_TEXT[edgeMeasurementIndex(world.linkRadius)];
+      left = RADIUS_TEXT[edgeSlotRadius[s]];
       right = ANGLE_TEXT[edgeSlotDegrees[s] + 180];
     } else {
       lead = ENERGY_TEXT[edgeSlotEnergy[s]];

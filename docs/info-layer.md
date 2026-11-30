@@ -31,6 +31,12 @@ pixel, so the type is as sharp as the display can draw it however fast it is
 moving. The surface costs one `clearRect` per frame, and only while the layer is
 on — when Stats is off it is cleared once and then left alone.
 
+An exception during info paint clears the canvas and overlay counters, releases
+the listing raster and logs the error with its stack once. The HUD's Overlays
+row reads **Info off · error · reload to retry**. Edge annotation and callout
+preparation stop until reload. The field and the HUD's frame and graph metrics
+keep updating.
+
 Legibility over a busy field comes from a **plate**, not a glow: a rounded,
 mostly-opaque backing with a hairline border and an accent spine. A plate keeps
 glyph edges intact; a halo is blur by definition.
@@ -174,13 +180,13 @@ puts a tolerance under a nominal. `EDGE_LABEL_HALF_H`, which the keep-out and
 slot-proximity tests use, is derived from that layout rather than chosen, so the
 box the tests reason about is the box the text actually occupies.
 
-Every string comes out of a table indexed by the quantised measurement, so a
-dimension that changes every frame still allocates nothing. Distance and radius
-share the named inclusive bound `EDGE_MEASUREMENT_MAX = 2000`; both table
-lengths derive from it. The live link radius is checked before those lazy tables
-can paint, including after a resize or Lab setting change, so a future world
-that crosses the bound fails visibly instead of pinning a plausible measurement
-at `2000 u`.
+Distance and radius are sampled in the link pass and rounded to the nearest
+unit. Their text tables grow before paint to cover the ceiling of the live link
+radius, rounded up to a 256-unit band. The tables retain their highest capacity
+across resizes and setting changes, so fading captions can still read their
+sampled numbers after the radius shrinks. Other edge text tables are built once
+on first use. The fixed-bound assertion was removed because a valid viewport
+and Field Lab settings can exceed the old 2000-unit limit.
 
 Samples are collected inside the existing link pass, which already has each
 pair's distance and endpoints. There is no second graph scan, no sorting and no
@@ -319,7 +325,7 @@ questions and a flat list of twenty-five rows answers none of them quickly.
 | Callouts | Placed node callouts against the viewport cap |
 | Detail | Base detail mode, distinct modes actually on screen, seconds left in the slice |
 | Dimensions | Edge dimensions drawn, and slots currently held by a pair |
-| Overlays | Which of the three canvas overlays are on, and whether the listing is folded |
+| Overlays | Active canvas overlays, whether the listing is folded, or the info paint error and how to retry |
 
 **Field**
 
@@ -331,7 +337,12 @@ questions and a flat list of twenty-five rows answers none of them quickly.
 | Trail | Tail time constant and the decay rate it came from |
 | Glow | Nodes that reached the glow pass, against its hard cap |
 | Clock | The speed-scaled drift clock and the real diagnostics clock |
-| Buffers | Link-state bytes, and the renderer's per-frame allocation claim |
+| Buffers | Retained link and grid bytes, estimated edge text bytes, listing raster bytes when held, and steady-state allocations per frame |
+
+The edge text estimate counts eight bytes per array entry and two bytes per
+UTF-16 code unit across all edge text tables, including the static tables.
+Actual heap use depends on the browser's string and array representation. The
+estimate excludes object headers, spare array capacity and the fixed slot arrays.
 
 **Audio** — source and sample rate, drift multiplier and intensity, playback
 uptime, then the analyser band meters and the smoothed field energy mirrored to

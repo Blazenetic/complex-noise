@@ -46,6 +46,137 @@ export function registerFieldCases(test) {
     assertEqual(await countInk(), 0, 'turning Stats off must clear the info canvas, not just stop drawing to it');
   });
 
+  test('large valid link radius grows edge tables and still paints the info layer', async page => {
+    await until(page, 'window.complexNoiseStill.getFieldStats().edgeTableBytes > 0',
+      5000, 'the initial edge tables did not build');
+    const initialBytes = await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes);
+
+    await page.setViewportSize({ width: 2560, height: 1440 });
+    await page.evaluate(async () => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldDensity(0.5);
+      field.setStillFieldDepth(1.6);
+      field.setStillFieldReach(1.6);
+      field.setStillFieldIntensity(1);
+      field.setStillFieldNerd(true);
+    });
+    await page.click('#uiChromeMinimise');
+    await until(page, () => {
+      const stats = window.complexNoiseStill.getFieldStats();
+      if (stats.viewportW !== 2560 || stats.linkRadius <= 2000 || stats.edgeLabels === 0) return false;
+      const canvas = document.getElementById('stillFieldInfo');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((value, i) => i % 4 === 3 && value > 0);
+    }, 10000, 'the info canvas had no ink with edge labels at a valid radius above 2000');
+
+    const largeBytes = await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes);
+    assert(largeBytes > initialBytes, 'the larger radius must retain larger tables');
+
+    await page.setViewportSize({ width: 900, height: 700 });
+    await until(page, () => {
+      const stats = window.complexNoiseStill.getFieldStats();
+      return stats.viewportW === 900 && stats.linkRadius < 2000 && stats.edgeLabels > 0;
+    }, 10000, 'edge labels did not paint after the smaller resize');
+    assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes),
+      largeBytes, 'the smaller viewport must reuse the retained capacity');
+
+    if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
+      await page.click('#nerdFoldBtn');
+    }
+    await until(page, () => document.getElementById('nerdBuffers').textContent.includes('edge text'),
+      5000, 'the live Buffers row omitted the retained edge tables');
+  });
+
+  const injectedError = 'R1 injected info paint failure';
+  const injectedStack = `Error: ${injectedError}\n    at injectedInfoPaint (test.js:1:1)`;
+  const expectedError = `Still Field info layer disabled: ${injectedStack}`;
+  test('an info paint failure clears overlays while nodes and trail keep painting', async page => {
+    await page.setViewportSize({ width: 1400, height: 950 });
+    await page.click('#uiChromeMinimise');
+    await until(page, () => {
+      const stats = window.complexNoiseStill.getFieldStats();
+      return stats.rasterBytes > 0 && stats.labels > 0 && stats.edgeLabels > 0;
+    }, 10000, 'the info stage did not paint all overlays before injection');
+
+    const failAt = await page.evaluate(async ({ message, stack }) => {
+      const { population } = await import('/js/still-field/nodes.js');
+      const node = population.nodes[0];
+      node.life = 0.25;
+      node.lifeRate = 0;
+      const info = document.getElementById('stillFieldInfo').getContext('2d');
+      const field = document.getElementById('stillField').getContext('2d');
+      const arc = field.arc.bind(field);
+      const fill = field.fillRect.bind(field);
+      const probe = { attempts: 0, nodes: 0, trail: 0 };
+      window.infoFaultProbe = probe;
+      info.drawImage = () => {
+        probe.attempts++;
+        info.setTransform(1, 0, 0, 1, 5000, 5000);
+        node.labelAlpha = 1;
+        const error = new Error(message);
+        error.stack = stack;
+        throw error;
+      };
+      field.arc = (...args) => {
+        if (probe.attempts) probe.nodes++;
+        arc(...args);
+      };
+      field.fillRect = (...args) => {
+        if (probe.attempts && field.globalCompositeOperation === 'destination-out') probe.trail++;
+        fill(...args);
+      };
+      return window.complexNoiseStill.getFieldStats().realClock;
+    }, { message: injectedError, stack: injectedStack });
+
+    await page.waitForFunction(clock => {
+      const probe = window.infoFaultProbe;
+      return probe.attempts && probe.nodes > 0 && probe.trail >= 3
+        && window.complexNoiseStill.getFieldStats().realClock > clock + 0.25;
+    }, failAt, { timeout: 10000 });
+
+    const after = await page.evaluate(async () => {
+      const { population } = await import('/js/still-field/nodes.js');
+      const canvas = document.getElementById('stillFieldInfo');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      const { labels, edgeLabels, edgeSlots, modesOnScreen, msInfo, rasterBytes, maxDegree, infoFailed } =
+        window.complexNoiseStill.getFieldStats();
+      return {
+        ...window.infoFaultProbe,
+        infoFailed,
+        maxDegree,
+        labelAlpha: population.nodes[0].labelAlpha,
+        ink: pixels.some((value, i) => i % 4 === 3 && value > 0),
+        counters: { labels, edgeLabels, edgeSlots, modesOnScreen, msInfo, rasterBytes },
+      };
+    });
+    assertEqual(after.attempts, 1, 'the failed stage must stay disabled for the page');
+    assertEqual(after.infoFailed, true, 'the snapshot must report the failure');
+    assert(after.maxDegree > 0, 'the HUD must still receive graph telemetry');
+    assertEqual(after.labelAlpha, 1, 'the simulation must stop preparing callouts after a failure');
+    if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
+      await page.click('#nerdFoldBtn');
+    }
+    await until(page, () => document.getElementById('nerdOverlays').textContent.includes('Info off · error'),
+      5000, 'the HUD did not report the failed info layer');
+    assert(after.nodes > 0 && after.trail >= 3, 'nodes and trail must keep painting after the fault');
+    assertEqual(after.ink, false, 'no stale or partial pixels may survive the fault');
+    for (const [key, value] of Object.entries(after.counters)) {
+      assertEqual(value, 0, `the info failure must clear ${key}`);
+    }
+    await page.evaluate(async () => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldNerd(false);
+      field.setStillFieldNerd(true);
+    });
+    await until(page, 'window.infoFaultProbe.trail >= 12', 10000,
+      'the field stopped painting after the Stats toggle');
+
+    assertEqual(await page.evaluate(() => window.infoFaultProbe.attempts), 1,
+      'toggling Stats must leave the failed stage disabled');
+    assertEqual(page.errors.filter(message => message === expectedError).length, 1,
+      'the info failure must log once with its stack');
+  }, { expectedPageErrors: [expectedError] });
+
   test('the field canvas stays transparent', async page => {
     // The trail subtracts alpha with destination-out. Filling with a background
     // colour instead drives the canvas opaque within seconds and buries the page

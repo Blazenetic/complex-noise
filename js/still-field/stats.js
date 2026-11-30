@@ -28,6 +28,8 @@ import { MAX_GLOW_NODES } from './node-pass.js';
 import { LINK_ATTACK_RATE } from './link-pass.js';
 import { keepOutCount } from './keep-outs.js';
 import { codeRasterBytes } from './code-ticker.js';
+import { edgeTableBytes } from './edge-labels.js';
+import { infoFailed } from './loop.js';
 
 const snapshot = {
   fps: 0, fpsCap: 30, frameMs: 0, dt: 0,
@@ -37,7 +39,7 @@ const snapshot = {
   meanDegree: 0, maxDegree: 0, density: 0,
   labels: 0, edgeLabels: 0, labelCapacity: 0, edgeSlots: 0,
   labelMode: LABEL_MODE_NAMES[0], modeRemaining: 0, dwell: 0,
-  modeCount: LABEL_MODE_COUNT, modesOnScreen: 0, calloutFlips: 0,
+  modeCount: LABEL_MODE_COUNT, modesOnScreen: 0, calloutFlips: 0, infoFailed: false,
   glowNodes: 0, glowCap: MAX_GLOW_NODES,
   energy: 0, wavePhase: 0,
   waveAngle: Math.atan2(WAVE_KY, WAVE_KX) * RAD_TO_DEG,
@@ -47,7 +49,7 @@ const snapshot = {
   codeOverlay: true, calloutsOn: true, edgesOn: true, codeFolded: false,
   linkRadius: 0, zWorld: 0, worldW: 0, worldH: 0, minScale: 0,
   gridCell: 0, occupancy: 0, viewportW: 0, viewportH: 0, dpr: 1,
-  linkBytes: 0, gridBytes: 0, rasterBytes: 0,
+  linkBytes: 0, gridBytes: 0, edgeTableBytes: 0, rasterBytes: 0,
   clock: 0, realClock: 0, keepOuts: 0,
   probeId: 0, probeZ: 0, probeScale: 0, probeEnergy: 0,
   probeBreath: 0, probeWave: 0, probeAudio: 0,
@@ -74,6 +76,7 @@ export function getStillFieldStats() {
   snapshot.msLinks = telemetry.msLinks;
   snapshot.msNodes = telemetry.msNodes;
   snapshot.msInfo = telemetry.msInfo;
+  snapshot.infoFailed = infoFailed;
   snapshot.stage = dominantStageName();
 
   // --- Graph ---
@@ -128,13 +131,9 @@ export function getStillFieldStats() {
   snapshot.viewportW = view.w;
   snapshot.viewportH = view.h;
   snapshot.dpr = view.dpr;
-  // Three figures rather than one. The renderer's scratch memory is not only
-  // the link buffer: the grid's five arrays are high-water-marked beside it, and
-  // the source listing can be holding a multi-megabyte raster. A "Buffers" row
-  // that reported 36 KiB while the page held 1.7 MiB of transcript bitmap was
-  // technically true and practically a lie.
   snapshot.linkBytes = population.links.byteLength;
   snapshot.gridBytes = gridBytes();
+  snapshot.edgeTableBytes = edgeTableBytes();
   snapshot.rasterBytes = codeRasterBytes();
   snapshot.clock = clock.drift;
   snapshot.realClock = clock.real;

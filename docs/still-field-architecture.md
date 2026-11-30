@@ -212,7 +212,7 @@ Motion is integrated from elapsed time. Anything expressed as “x per frame”
 silently changes meaning when the user moves the frame cap. Decays, fades and
 smoothing use `1 - Math.exp(-rate * dt)`.
 
-Nothing allocates inside the loop. Candidate and collision data live in
+Steady-state drawing allocates nothing. Candidate and collision data live in
 pre-sized typed arrays; every changing string comes from a quantised table;
 the trail’s alpha rides `globalAlpha` rather than an `rgba()` string.
 
@@ -284,9 +284,8 @@ These are still live and still enforced by the suite and by AGENTS.md.
 - Frame rate is a user setting (30 / 45 / 60). Nothing may be expressed as a
   per-frame coefficient.
 - The loop stops when the page is hidden.
-- No objects, arrays or template strings are allocated inside the render loop.
-  Candidate and collision coordinates live in pre-sized typed arrays; strings
-  are cached or quantised.
+- Steady-state drawing uses pre-sized candidate and collision arrays and
+  cached or quantised strings.
 - Graph telemetry belongs inside `drawLinks()`. A second O(n²) scan or edge-list
   construction is an overnight regression.
 - Text and trail cannot share a canvas. All instrumentation goes on
@@ -302,9 +301,15 @@ These are still live and still enforced by the suite and by AGENTS.md.
 - Link buffer and grid arrays only ever grow, and they grow in bands (high-water
   mark + round to next sixteen). A density sweep therefore allocates once, not
   once per step of the slider.
-- Distance and radius text tables are sized from the named inclusive bound
-  `EDGE_MEASUREMENT_MAX`. The live link radius is asserted before those tables
-  can paint.
+- Distance and radius text tables grow lazily in high-water bands of 256 units
+  from the ceiling of the live link radius. Slots keep their rounded samples
+  independent of table capacity. Static edge text tables are built on first use.
+  Retained text capacity is estimated in the Buffers row.
+- The info paint stage has a page-lifetime failure boundary in `loop.js`. On
+  failure it resets the info canvas backing store, clears overlay telemetry,
+  releases the listing raster and logs the error with its stack once. The loop
+  stops edge annotation and callout preparation, and `stats.js` reads the
+  failure flag for the HUD. Core field painting and graph metrics continue.
 
 ---
 

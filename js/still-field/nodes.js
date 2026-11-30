@@ -325,8 +325,9 @@ export function resizeField() {
  * @param {number} audioBoost 0–1 audio energy shared by every node
  * @param {number} audioOverall 0–1 broadband level, which drives the jitter
  * @param {boolean} collectGraph whether the link pass will gather telemetry
+ * @param {boolean} prepareInfo whether callouts can still be drawn
  */
-export function stepNodes(adt, dt, audioBoost, audioOverall, collectGraph) {
+export function stepNodes(adt, dt, audioBoost, audioOverall, collectGraph, prepareInfo) {
   const nodes = population.nodes;
   const n = nodes.length;
   const halfW = world.w / 2;
@@ -397,7 +398,7 @@ export function stepNodes(adt, dt, audioBoost, audioOverall, collectGraph) {
     node.sx = cx + node.x * node.scale;
     node.sy = cy + node.y * node.scale;
 
-    updateNodeCalloutHold(node);
+    if (prepareInfo) updateNodeCalloutHold(node);
 
     if (node.fade > 0 && node.energy > bestEnergy) {
       bestEnergy = node.energy;

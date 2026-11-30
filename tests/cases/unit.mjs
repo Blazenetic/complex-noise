@@ -49,51 +49,64 @@ export function registerFieldAndHudUnits(test) {
       `the ramp must cross its midpoint colour between steps ${Math.floor(half)} and ${Math.ceil(half)}`);
   });
 
-  test('unit: edge measurement tables guard their bound and clamp indices', async () => {
+  test('unit: edge measurement tables retain sampled values and grow in bands', async () => {
     const edge = await import('../../js/still-field/edge-labels.js');
     const { world } = await import('../../js/still-field/world.js');
-    const boundError = value => {
-      try {
-        edge.assertEdgeMeasurementBound(value);
-        return '';
-      } catch (error) {
-        return error.message;
-      }
-    };
+    const { view } = await import('../../js/still-field/view.js');
+    const { w, h } = view;
     const originalRadius = world.linkRadius;
-    world.linkRadius = edge.EDGE_MEASUREMENT_MAX + 0.5;
-    let paintPath = '';
-    try {
-      edge.drawEdgeAnnotations(null, 0);
-    } catch (error) {
-      paintPath = error.message;
-    } finally {
-      world.linkRadius = originalRadius;
-    }
-
-    const r = {
-      maximum: edge.EDGE_MEASUREMENT_MAX,
-      length: edge.EDGE_MEASUREMENT_TEXT_LEN,
-      indices: [-10, 0.49, 0.5, 1999.5, 9999].map(edge.edgeMeasurementIndex),
-      exact: boundError(edge.EDGE_MEASUREMENT_MAX),
-      roundedInside: boundError(edge.EDGE_MEASUREMENT_MAX + 0.49),
-      firstOutside: boundError(edge.EDGE_MEASUREMENT_MAX + 0.5),
-      nonFinite: boundError(Infinity),
-      paintPath,
+    const captions = [];
+    const noop = () => {};
+    const ctx = {
+      save: noop, restore: noop, translate: noop, rotate: noop,
+      beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop,
+      fillText: text => captions.push(text),
     };
+    const a = { id: 1, z: 0, energy: 0, degree: 0 };
+    const span = { ...a, id: 2 };
+    const reach = { ...a, id: 6 };
+    const track = (b, y, distance) =>
+      edge.trackEdgeAnnotation(a, b, 100, y, 250, y, distance, 0.2, 0.5, 6);
 
-    assertEqual(r.maximum, 2000, 'the documented edge measurement maximum must remain explicit');
-    assertEqual(r.length, r.maximum + 1, 'the inclusive table length must derive from the maximum');
-    assertEqual(JSON.stringify(r.indices), JSON.stringify([0, 0, 1, 2000, 2000]),
-      'measurement indices must round to the nearest unit and clamp to the table');
-    assertEqual(r.exact, '', 'the exact table maximum must remain printable');
-    assertEqual(r.roundedInside, '', 'a value that rounds to the maximum must remain printable');
-    assert(r.firstOutside.includes('ends at 2000 u'),
-      'the first value requiring another string must fail with the named bound');
-    assert(r.nonFinite.includes('ends at 2000 u'),
-      'a non-finite world measurement must fail before reaching a table lookup');
-    assert(r.paintPath.includes('ends at 2000 u'),
-      'the edge paint entry must reject an oversized live radius before touching the canvas');
+    try {
+      view.w = 800;
+      view.h = 600;
+      assertEqual(edge.edgeTableBytes(), 0, 'edge tables are lazy');
+
+      world.linkRadius = 2214;
+      track(span, 100, 2140.6);
+      track(reach, 200, 2070);
+      edge.drawEdgeAnnotations(ctx, 0.1);
+      const initialBytes = edge.edgeTableBytes();
+      assert(captions.includes('2141 u') && captions.includes('r 2214 u'),
+        'samples taken before the first draw must print their actual measurements');
+
+      captions.length = 0;
+      world.linkRadius = 2260;
+      track(span, 100, 2250.4);
+      edge.drawEdgeAnnotations(ctx, 0.1);
+      assertEqual(edge.edgeTableBytes(), initialBytes, 'growth within a band reuses its strings');
+
+      captions.length = 0;
+      world.linkRadius = 2800;
+      track(span, 100, 2701);
+      edge.drawEdgeAnnotations(ctx, 0.1);
+      const grownBytes = edge.edgeTableBytes();
+      assert(grownBytes > initialBytes && captions.includes('2701 u'),
+        'a sample taken before growth must survive the next paint');
+
+      captions.length = 0;
+      world.linkRadius = 1000;
+      edge.beginEdgeLabelFrame();
+      edge.drawEdgeAnnotations(ctx, 0.1);
+      assertEqual(edge.edgeTableBytes(), grownBytes, 'shrinking retains the high-water band');
+      assert(captions.includes('2701 u') && captions.includes('r 2214 u'),
+        'fading captions must keep their sampled measurements after a shrink');
+    } finally {
+      edge.resetEdgeSlots();
+      world.linkRadius = originalRadius;
+      Object.assign(view, { w, h });
+    }
   });
 
   test('unit: source listing values match their transcript slots', async () => {
@@ -152,7 +165,7 @@ export function registerFieldAndHudUnits(test) {
       codeOverlay: true, calloutsOn: true, edgesOn: true, codeFolded: false,
       linkRadius: 345, zWorld: 330, worldW: 2520, worldH: 1575, minScale: 0.571,
       gridCell: 345, occupancy: 1.1, viewportW: 1440, viewportH: 900, dpr: 1,
-      linkBytes: 7744, gridBytes: 640, rasterBytes: 0,
+      linkBytes: 7744, gridBytes: 640, edgeTableBytes: 0, rasterBytes: 0,
       clock: 8, realClock: 4, keepOuts: 3,
       probeZ: 0.469, probeScale: 0.74, probeEnergy: 0.842,
       probeBreath: 0.98, probeWave: 0.99, probeAudio: 0.68,
@@ -179,7 +192,7 @@ export function registerFieldAndHudUnits(test) {
       // The Buffers row has to show the transcript raster when it exists and
       // stop showing it when it does not — that visible difference is how the
       // release is checked from the panel rather than only from a comment.
-      withRaster: hud.liveRows({ ...base, rasterBytes: 1_785_856 }, metrics, source, 1000 / 30, 0).buffers,
+      withRaster: hud.liveRows({ ...base, edgeTableBytes: 65_536, rasterBytes: 1_785_856 }, metrics, source, 1000 / 30, 0).buffers,
       uptime: [
         hud.formatUptime(-1), hud.formatUptime(0), hud.formatUptime(59_400),
         hud.formatUptime(3_600_000), hud.formatUptime(28_921_000),
@@ -253,7 +266,7 @@ export function registerFieldAndHudUnits(test) {
     // 7744 + 640 = 8384 bytes: the link buffer *and* the grid, because both are
     // held for the session and reporting one of them was the row's old lie.
     assertEqual(r.rows.buffers, '8.2 KiB · 0 alloc/frame', 'the allocation claim is stated, not implied');
-    assertEqual(r.withRaster, '8.2 KiB · 1.70 MiB raster · 0 alloc/frame',
+    assertEqual(r.withRaster, '8.2 KiB · ~64.0 KiB edge text · 1.70 MiB raster · 0 alloc/frame',
       'a live transcript raster must appear in the row that claims to count buffers');
     assertEqual(r.rows.uptime, '00:03', 'uptime comes from the elapsed milliseconds app.js measures');
     assertEqual(r.rows.source, 'Brown · 44.1 kHz', 'the colour is capitalised and the rate is in kHz');

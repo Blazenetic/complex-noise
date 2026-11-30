@@ -983,12 +983,12 @@ const M = [
   bite:'Add a mode here, not in callouts.js — that file is placement and paint and has no business in the diff for a new mode.',
   cite:'js/still-field/callout-content.js:70-161' },
 
-{ id:'edgelabels', name:'edge-labels.js', path:'js/still-field/edge-labels.js', loc:473, dis:3, form:'saw', gx:10.4, gy:12.2, w:2.2, d:1.8,
+{ id:'edgelabels', name:'edge-labels.js', path:'js/still-field/edge-labels.js', loc:448, dis:3, form:'saw', gx:10.4, gy:12.2, w:2.2, d:1.8,
   role:'Edge dimensions: slots, quantised text, paint.',
   note:'Up to six dimensions, rotated onto the lines they measure, gathered inside the existing link pass. Each carries one of four kinds — span, coupling, reach, energy — chosen from the pair’s identity, so it is stable for the life of the pair.',
-  facts:[['Text','every string comes from a quantised lookup table built on first draw'],['Bound','assertEdgeMeasurementBound() must pass before anything can paint']],
+  facts:[['Text','every string comes from a quantised lookup table built on first draw'],['Growth','distance and radius tables grow in bands of 256 units from the live link radius']],
   bite:'An overlay slot that cannot draw must not keep its slot. A pair whose midpoint lands under the source listing is unpaintable, and the listing changes corner when the interface is minimised.',
-  cite:'js/still-field/edge-labels.js:154-190, 356-472' },
+  cite:'js/still-field/edge-labels.js:162-188, 326-447' },
 
 { id:'codeticker', name:'code-ticker.js', path:'js/still-field/code-ticker.js', loc:593, dis:3, form:'saw', gx:13.2, gy:12.2, w:2.4, d:1.8,
   role:'The on-canvas source listing.',
@@ -1181,7 +1181,7 @@ const TRACES = {
     { l:'c18', t:'The spatial grid is rebuilt. Only the 5-cell half-neighbourhood is ever visited, which is what makes each pair appear exactly once.', c:'nodes.js:414 → grid.js:116' },
     { l:'c12', t:'<b>Stage 1 — links.</b> Envelopes, batching, painted edges <i>and</i> all graph telemetry come out of this single scan.', c:'loop.js:152 → link-pass.js:65' },
     { l:'c13', t:'<b>Stage 2 — nodes.</b> Flat first; high-energy nodes defer to a glow pass that stops at ten and is skipped under reduced motion.', c:'loop.js:155 → node-pass.js:38' },
-    { l:'c15', t:'<b>Stage 3 — info layer</b>, on its own canvas, cleared outright. Dimensions claim their six slots first.', c:'loop.js:205 → edge-labels.js:356' },
+    { l:'c15', t:'<b>Stage 3 — info layer</b>, on its own canvas, cleared outright. Dimensions claim their six slots first.', c:'loop.js:214 → edge-labels.js:326' },
     { l:'c14', t:'Then callouts place themselves around the listing, the keep-outs and each other — retrying the remembered side before mirroring.', c:'loop.js:206 → callouts.js:202' },
   ]},
   slider: { name:'Drag the depth slider', steps:[

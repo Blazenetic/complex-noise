@@ -261,6 +261,7 @@ jobs:
 
       - name: Run advisory suite
         id: suite
+        continue-on-error: true
         shell: bash
         run: node tests/run.mjs 2>&1 | tee "$RUNNER_TEMP/browser-advisory.log"
 
@@ -270,11 +271,23 @@ jobs:
           SUITE_OUTCOME: ${{ steps.suite.outcome }}
           JOB_STATUS: ${{ job.status }}
         run: |
+          log="$RUNNER_TEMP/browser-advisory.log"
+          if [ "$SUITE_OUTCOME" = failure ]; then
+            echo "::warning::The $BROWSER advisory suite failed. See the job summary for details."
+          fi
           {
             echo "### $BROWSER advisory"
-            echo "Job: $JOB_STATUS. Suite step: $SUITE_OUTCOME."
-            if [ -f "$RUNNER_TEMP/browser-advisory.log" ]; then
-              grep -E "^${BROWSER}[ :].*passed, .*skipped, .*failed" "$RUNNER_TEMP/browser-advisory.log" || true
+            echo
+            echo "Job: $JOB_STATUS. Test suite: ${SUITE_OUTCOME:-did not run}."
+            echo
+            if ! grep -E "^${BROWSER}[ :].*passed, .*skipped, .*failed" "$log" 2>/dev/null; then
+              echo "The runner did not report test counts. See the job log."
+            fi
+            if [ -f "$log" ] && grep -qE '^ *✗ ' "$log"; then
+              echo
+              echo 'Failing tests'
+              echo
+              sed -nE '/^ *✗ /{s/^ *✗ /- /; s/, run [0-9]+.*: 60 s deadline exceeded.*$//; s/  [0-9]+ms$//; p;}' "$log"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

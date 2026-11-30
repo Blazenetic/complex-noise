@@ -332,8 +332,6 @@ export function registerPlaybackCases(test) {
   });
 
   test('audio recovery resumes the existing loop after context suspension', async page => {
-    // Exercise the native audio clock without competing canvas work.
-    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldEnabled(false));
     await clickPlay(page);
     // In Firefox, the click can return before the initial resume completes.
     await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
@@ -351,7 +349,7 @@ export function registerPlaybackCases(test) {
     });
     assert(before.remaining > 0, 'playback has an armed timer before recovery');
     await until(page, () => window.didRecover(),
-      12000, 'the suspended context should recover without a visibility change');
+      5000, 'the suspended context should recover without a visibility change');
     const result = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
       await audio.play();
@@ -370,7 +368,6 @@ export function registerPlaybackCases(test) {
   });
 
   test('audio recovery accepts one trusted gesture while resume is pending', async page => {
-    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldEnabled(false));
     await clickPlay(page);
     await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
       5000, 'initial playback is active');
@@ -394,7 +391,7 @@ export function registerPlaybackCases(test) {
       'Escape and bare modifiers do not consume the recovery gesture');
     await page.keyboard.press('a');
     await page.mouse.click(1, 1);
-    await until(page, () => window.didRecover(), 12000, 'trusted key press recovers audio');
+    await until(page, () => window.didRecover(), 5000, 'trusted key press recovers audio');
     assertEqual(await page.evaluate(() => window.recoveryCalls), 2,
       'synthetic input and subsequent gestures do not duplicate recovery');
   });

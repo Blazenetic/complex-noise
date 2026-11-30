@@ -82,10 +82,22 @@ could capture a zero countdown before initial Play completed. On A3's
 round-two head, both cases passed in Ubuntu WebKit with the updated assertion.
 The cases remain enabled on all three engines.
 
-On the dependency-updated base, both Firefox recovery cases passed five
-serial repeats. An overlapping four-worker local run timed out. The recovery
-fixtures now disable the Still Field to focus on native audio. With that
-change, both cases passed five repeats with four workers.
+## Slow user-initiated Play
+
+Ubuntu Firefox on `fe027ce` had 76 passes, four skips and seven failures.
+Several cases reported a resume timeout on initial Play. Main had 81 passes,
+five skips and zero failures. Ubuntu WebKit on `fe027ce` had 86 passes, one
+skip and zero failures.
+
+Explicit Play now shows a starting status after one second and gives the
+native device up to ten seconds to report running. Background retries keep
+the 1.5-second budget. Lifecycle tests exercise a three-second promise
+resolution, a running event after four seconds with a hung promise, and an
+audio clock that starts after the first full check. All three use the
+original context and the normal start fade. The first two also verify that
+the wake lock is requested only after playback starts.
+
+The recovery browser fixtures keep Still Field enabled, as on main.
 
 ## Acceptance boundary
 

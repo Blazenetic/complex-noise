@@ -93,6 +93,8 @@ let suspectContext = null;
 const RECOVERY_BACKOFF_MS = [500, 1000, 2000, 4000, 8000];
 const ACTIVE_RECOVERY_MS = 60_000;
 const RESUME_TIMEOUT_MS = 1500;
+const PLAY_RESUME_TIMEOUT_MS = 10_000;
+const PLAY_START_NOTICE_MS = 1000;
 const CLOCK_CHECK_MS = 500;
 const QUICK_CLOCK_CHECK_MS = 32;
 const RECOVERY_FADE_S = 0.2;
@@ -101,6 +103,7 @@ const NON_ACTIVATING_KEYS = new Set(['Escape', 'Alt', 'AltGraph', 'Control', 'Me
   'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol', 'SymbolLock']);
 const RESUME_STATUS = 'Interrupted · press Play to resume';
 const INTERRUPTED_STATUS = 'Audio interrupted · trying to resume';
+const STARTING_STATUS = 'Starting audio…';
 const playbackEvents = [];
 const PLAYBACK_EVENT_LIMIT = 32;
 
@@ -620,12 +623,21 @@ function waitForAudio(signal, ms, action, timeoutMessage) {
   });
 }
 
-async function resumeContext(context, signal) {
+async function resumeContext(context, signal, timeoutMs) {
   if (context.state === 'running') return;
   if (context.state === 'closed') throw new Error('Audio context closed before playback');
   recordPlaybackEvent('resume-request');
+  let checkState;
   try {
-    await waitForAudio(signal, RESUME_TIMEOUT_MS, () => context.resume(), 'Audio resume timed out');
+    await waitForAudio(signal, timeoutMs, () => new Promise((resolve, reject) => {
+      // WebKit can leave the native promise pending after the device starts.
+      checkState = () => {
+        if (context.state === 'running') resolve();
+        else if (context.state === 'closed') reject(new Error('Audio context closed before playback'));
+      };
+      context.addEventListener('statechange', checkState);
+      Promise.resolve(context.resume()).then(checkState, reject);
+    }), 'Audio resume timed out');
   } catch (error) {
     if (!signal.aborted) {
       recordPlaybackEvent(error.message === 'Audio resume timed out' ? 'resume-timeout' : 'resume-failed');
@@ -633,6 +645,8 @@ async function resumeContext(context, signal) {
       if (context.state === 'running') return;
     }
     throw error;
+  } finally {
+    if (checkState) context.removeEventListener('statechange', checkState);
   }
 }
 
@@ -648,8 +662,8 @@ async function clockAdvances(context, signal) {
   return false;
 }
 
-async function checkRunningAudio(context, signal, job) {
-  await resumeContext(context, signal);
+async function checkRunningAudio(context, signal, job, resumeTimeoutMs) {
+  await resumeContext(context, signal, resumeTimeoutMs);
   checkTimerDeadline();
   signal.throwIfAborted();
   if (await clockAdvances(context, signal)) return;
@@ -663,7 +677,7 @@ async function checkRunningAudio(context, signal, job) {
   await waitForAudio(signal, RESUME_TIMEOUT_MS, () => context.suspend(), 'Audio suspend timed out');
   checkTimerDeadline();
   signal.throwIfAborted();
-  await resumeContext(context, signal);
+  await resumeContext(context, signal, resumeTimeoutMs);
   if (!await clockAdvances(context, signal)) throw new Error('Audio clock stalled');
   signal.throwIfAborted();
   suspectContext = null;
@@ -677,7 +691,7 @@ function rebuildAudio(job) {
   recordPlaybackEvent('context-rebuilt');
 }
 
-async function prepareAudio(signal, job) {
+async function prepareAudio(signal, job, resumeTimeoutMs = RESUME_TIMEOUT_MS) {
   signal.throwIfAborted();
   if (audioCtx?.state === 'closed' || (audioCtx && audioCtx === suspectContext)) rebuildAudio(job);
   else if (!audioCtx) {
@@ -689,13 +703,13 @@ async function prepareAudio(signal, job) {
 
   const context = audioCtx;
   try {
-    await checkRunningAudio(context, signal, job);
+    await checkRunningAudio(context, signal, job, resumeTimeoutMs);
   } catch (error) {
     checkTimerDeadline();
     signal.throwIfAborted();
     if (context !== suspectContext && context.state !== 'closed') throw error;
     rebuildAudio(job);
-    await checkRunningAudio(audioCtx, signal, job);
+    await checkRunningAudio(audioCtx, signal, job, resumeTimeoutMs);
   }
 }
 
@@ -817,10 +831,12 @@ export async function play() {
   const { signal } = controller;
   cancelPendingFadeOut();
   cancelPendingTypeSwitch();
+  const startingNotice = setTimeout(() => {
+    if (!signal.aborted) setStatus(STARTING_STATUS);
+  }, PLAY_START_NOTICE_MS);
 
-  let startFailed = false;
   try {
-    await prepareAudio(signal, job);
+    await prepareAudio(signal, job, PLAY_RESUME_TIMEOUT_MS);
     checkTimerDeadline();
     signal.throwIfAborted();
     if (!sourceNode) {
@@ -831,7 +847,6 @@ export async function play() {
         if (signal.aborted) return;
         rampEnvelope(1, FADE_TIME, 0);
       } catch (error) {
-        startFailed = true;
         disposeSource(sourceNode);
         sourceNode = sourceType = sourceLevel = null;
         recordPlaybackEvent('source-start-failed');
@@ -855,10 +870,11 @@ export async function play() {
       job.controller = null;
       enterPassiveRecovery(job);
     } else {
-      setStatus(startFailed ? 'Could not start audio · press play to retry' : 'Audio unavailable on this device');
+      setStatus('Could not start audio · press Play to retry');
     }
     throw error;
   } finally {
+    clearTimeout(startingNotice);
     if (pendingPlay?.controller === controller) pendingPlay = null;
   }
 }
@@ -878,6 +894,7 @@ export function stop(fade = true, endStatus = 'Paused') {
   cancelRecovery();
   if (!hadSession) {
     clearTimer();
+    if (statusText === STARTING_STATUS) setStatus(endStatus);
     return;
   }
 

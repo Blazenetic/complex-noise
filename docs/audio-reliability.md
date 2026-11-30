@@ -69,13 +69,15 @@ also checks on `pageshow`, on return to a visible tab and on Chromium's
 document resume event when available. Hidden tabs can continue playing.
 
 Recovery checks the original sleep deadline before resuming, retrying or
-accepting a result. Play and automatic recovery both allow 1.5 seconds for
-each resume and verify that the audio clock advances. The quick clock check
-keeps healthy starts responsive. Two full 500 ms samples must confirm a stall
-before the engine tries one suspend and resume. If the clock still fails or
-the context closes, recovery rebuilds with the same generated buffer, sample
-rate, volume and EQ. Each confirmed return from interruption fades in from
-zero over 200 ms, including returns on the original context.
+accepting a result. Play shows **Starting audio…** after one second and allows
+up to ten seconds for a resume. The context can report that it is running
+even if its native resume promise remains pending. Background attempts use
+a 1.5-second limit. Both paths verify that the audio clock advances. The
+quick check keeps healthy starts responsive. Two full 500 ms samples must
+confirm a stall before the engine tries one suspend and resume. If the
+clock still fails or the context closes, recovery rebuilds with the same
+generated buffer, sample rate, volume and EQ. Each confirmed return from
+interruption fades in from zero over 200 ms, including on the original context.
 
 Active recovery lasts about a minute. Retry delays are 500 ms, 1 s, 2 s, 4 s
 and then 8 s. A page return can bring a scheduled retry forward. One trusted

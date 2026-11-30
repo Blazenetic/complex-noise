@@ -245,6 +245,71 @@ test('resume rejection retains the complete graph for the next play', async () =
   audio.stop(false);
 });
 
+for (const [delay, signalRunning, description] of [
+  [3000, context => context.finishResume(false), 'a native resume that resolves after three seconds'],
+  [4000, context => context.changeState('running'), 'a running event while the native resume promise is hung'],
+]) {
+  test(`Play accepts ${description}`, async t => {
+    const audio = await freshAudio();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    t.after(() => audio.stop(false));
+    let wakeRequests = 0;
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true, value: { request: async () => { wakeRequests++; return { release: async () => {} }; } },
+    });
+    t.after(() => { delete navigator.wakeLock; });
+    deferResume = true;
+    const pending = audio.play();
+    const context = instance;
+    await tick(t, 999);
+    assert.equal(audio.getState().status, 'Ready');
+    await tick(t, 1);
+    assert.equal(audio.getState().status, 'Starting audio…');
+    await tick(t, delay - 1000);
+    assert.equal(audio.getIsPlaying(), false);
+    assert.equal(context.sources.length, 0);
+    assert.equal(wakeRequests, 0);
+
+    context.fixedTime = 1;
+    signalRunning(context);
+    await tick(t);
+    context.fixedTime = 2;
+    await tick(t, 32);
+    await pending;
+    assert.equal(audio.getIsPlaying(), true);
+    assert.equal(audio.getState().status, 'Brown noise playing');
+    assert.equal(audio.getAudioContext(), context);
+    assert.equal(context.closeCalls, 0);
+    assert.equal(context.suspendCalls, 0);
+    assert.equal(context.resumeCalls, 1);
+    assert.equal(context.sources.length, 1);
+    assert.equal(wakeRequests, 1);
+    assert.equal(getEventListeners(context, 'statechange').length, 1, 'only the permanent listener stays');
+    assert.deepEqual(context.gainNodes[1].gain.events.slice(-2), [['anchor', 0, 2], ['ramp', 1, 2 + FADE_TIME]]);
+  });
+}
+
+test('an audio clock that starts after the first full check keeps its context', async t => {
+  const audio = await freshAudio();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.after(() => audio.stop(false));
+  deferResume = true;
+  const pending = audio.play();
+  const context = instance;
+  context.fixedTime = 0;
+  context.finishResume();
+  for (const ms of [0, 32, 468]) await tick(t, ms);
+  assert.equal(context.suspendCalls, 0);
+  assert.equal(audio.getIsPlaying(), false);
+  context.fixedTime = 1;
+  await tick(t, 500);
+  await pending;
+  assert.equal(audio.getIsPlaying(), true);
+  assert.equal(audio.getAudioContext(), context);
+  assert.equal(context.suspendCalls, 0);
+  assert.equal(context.closeCalls, 0);
+});
+
 test('a closed context rebuilds automatically with the same buffer and deadline', async t => {
   const audio = await freshAudio();
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
@@ -737,9 +802,12 @@ test('Pause then Play during a hung auto-resume times out and the next Play can 
   const stale = instance.finishResume;
   audio.stop();
   const pending = assert.rejects(audio.play(), /resume timed out/);
-  await tick(t, 1500);
+  await tick(t, 9999);
+  assert.equal(audio.getState().status, 'Starting audio…');
+  await tick(t, 1);
   await pending;
   assert.equal(audio.getIsPlaying(), false);
+  assert.equal(audio.getState().status, 'Could not start audio · press Play to retry');
   assert.equal(instance.sources.length, 1);
   stale(false);
   await tick(t);
@@ -916,7 +984,7 @@ test('initial source and fade setup failures remain stopped and can be retried',
     instance.finishResume();
     await assert.rejects(pending, new RegExp(fault));
     assert.equal(audio.getIsPlaying(), false, fault);
-    assert.match(audio.getState().status, /press play to retry/);
+    assert.match(audio.getState().status, /press Play to retry/);
     assert.equal(audio.getTimerRemainingMs(), 0);
     if (instance.sources.length) {
       assert.equal(instance.sources[0].stopped, true);

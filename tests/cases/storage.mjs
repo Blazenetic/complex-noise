@@ -43,13 +43,18 @@ export function registerPersistenceCases(test) {
       window.__eqFilters = [];
       window.AudioContext.prototype.createBiquadFilter = function () {
         const node = create.call(this);
-        window.__eqFilters.push(node);
+        const connect = node.connect;
+        node.connect = function (...args) {
+          window.__eqFilters.push(this);
+          return connect.apply(this, args);
+        };
         return node;
       };
     });
     await clickPlay(page);
     await until(page, () => window.__eqFilters.length === 3, 3000, 'EQ filters should be created');
-    const result = await page.evaluate(async () => {
+    const expectedGains = [9, 8, 7];
+    const result = await page.evaluate(async expectedGains => {
       const store = await import('/js/storage.js');
       const audio = await import('/js/audio.js');
       const bands = ['Low', 'Mid', 'High'];
@@ -70,7 +75,6 @@ export function registerPersistenceCases(test) {
         const during = calls.length;
         const live = keys.map(key => store.read(key));
         const state = Object.values(audio.getStillEqValues());
-        const gains = window.__eqFilters.map(node => node.gain.value);
         const deadline = performance.now() + 3000;
         while (keys.some((key, n) => localStorage.getItem(key) !== live[n])) {
           if (performance.now() >= deadline) throw new Error('Final EQ values did not persist');
@@ -78,6 +82,10 @@ export function registerPersistenceCases(test) {
         }
         const settled = keys.map(key => localStorage.getItem(key));
         const settledCalls = calls.length;
+        while (window.__eqFilters.some((node, n) => Math.abs(node.gain.value - expectedGains[n]) > 0.05)) {
+          if (performance.now() >= deadline) throw new Error('Live EQ gains did not settle');
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
         input('Low', '-4');
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
         document.dispatchEvent(new Event('visibilitychange'));
@@ -98,16 +106,15 @@ export function registerPersistenceCases(test) {
         input('High', '6');
         window.dispatchEvent(new Event('pagehide'));
         const recovered = localStorage.getItem(keys[2]);
-        return { during, live, state, gains, settled, settledCalls, hidden, pagehide, failed, old, recovered };
+        return { during, live, state, settled, settledCalls, hidden, pagehide, failed, old, recovered };
       } finally {
         Storage.prototype.setItem = original;
         delete document.visibilityState;
       }
-    });
+    }, expectedGains);
     assertEqual(result.during, 0, 'EQ input bursts must not synchronously write each value');
     assertEqual(JSON.stringify(result.live), JSON.stringify(['9', '8', '7']), 'pending EQ values must be readable');
-    assertEqual(JSON.stringify(result.state), JSON.stringify([9, 8, 7]), 'EQ state must update immediately');
-    assertEqual(JSON.stringify(result.gains), JSON.stringify([9, 8, 7]), 'audio filters must update immediately');
+    assertEqual(JSON.stringify(result.state), JSON.stringify(expectedGains), 'EQ state must update immediately');
     assertEqual(JSON.stringify(result.settled), JSON.stringify(result.live), 'final EQ values must persist');
     assertEqual(result.settledCalls, 3, 'a burst should settle to one write per EQ band');
     assertEqual(result.hidden, '-4', 'hidden transition must flush the low band');

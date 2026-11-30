@@ -53,7 +53,8 @@
  * is the state the filter would really have been in on the next time round, so
  * sample 0 now follows sample N−1 continuously; and because the scratch array
  * is far longer than the filter's memory, the first sample past it is
- * continuous too.
+ * continuous too. Peak and RMS count the head only on the second pass,
+ * so both describe the samples that will actually play.
  *
  * The per-sample work is deliberately written out inline in each generator
  * rather than handed to a shared callback. Passing a step function to one shared
@@ -173,18 +174,26 @@ const RAIN_GAIN = 0.72;
  * than being required so that a direct call cannot quietly fill a buffer with
  * NaN — silence is the one failure this app must never ship.
  *
- * @type {Record<string, (data: Float32Array, length: number, sampleRate?: number) => void>}
+ * @type {Record<string, (data: Float32Array, length: number, sampleRate?: number) => {peak: number, rms: number}>}
  */
 export const GENERATORS = {
   /** Flat spectrum — equal energy per hertz. Stateless, so already periodic. */
   white(data, length) {
+    let peak = 0;
+    let squares = 0;
     for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * 0.5;
+      const sample = Math.fround((Math.random() * 2 - 1) * 0.5);
+      data[i] = sample;
+      peak = Math.max(peak, Math.abs(sample));
+      squares += sample * sample;
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 
   /** Brownian / red noise — leaky integrator of white noise (−6 dB/octave). */
   brown(data, length) {
+    let peak = 0;
+    let squares = 0;
     const warm = fillSeamHead(length);
     let lastOut = 0.0;
     for (let pass = 0; pass < 2; pass++) {
@@ -192,13 +201,21 @@ export const GENERATORS = {
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
         lastOut = (lastOut + (0.02 * white)) / 1.02;
-        data[i] = lastOut * 3.5;
+        const sample = Math.fround(lastOut * 3.5);
+        data[i] = sample;
+        if (pass !== 0 || i >= warm) {
+          peak = Math.max(peak, Math.abs(sample));
+          squares += sample * sample;
+        }
       }
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 
   /** Pink noise — Paul Kellet refined multi-pole approximation (−3 dB/octave). */
   pink(data, length) {
+    let peak = 0;
+    let squares = 0;
     const warm = fillSeamHead(length);
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
     for (let pass = 0; pass < 2; pass++) {
@@ -211,10 +228,16 @@ export const GENERATORS = {
         b3 = 0.86650 * b3 + white * 0.3104856;
         b4 = 0.55000 * b4 + white * 0.5329522;
         b5 = -0.7616 * b5 - white * 0.0168980;
-        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        const sample = Math.fround((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11);
+        data[i] = sample;
         b6 = white * 0.115926;
+        if (pass !== 0 || i >= warm) {
+          peak = Math.max(peak, Math.abs(sample));
+          squares += sample * sample;
+        }
       }
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 
   /**
@@ -227,6 +250,8 @@ export const GENERATORS = {
    * bass-heavy range, so its output is matched perceptually rather than by RMS.
    */
   green(data, length, sampleRate = 44100) {
+    let peak = 0;
+    let squares = 0;
     const { b0, b2, a1, a2 } = bandpassCoeffs(520, 1.0, sampleRate);
     const warm = fillSeamHead(length);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -237,9 +262,15 @@ export const GENERATORS = {
         const y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2;
         x2 = x1; x1 = x0;
         y2 = y1; y1 = y0;
-        data[i] = y0 * GREEN_GAIN;
+        const sample = Math.fround(y0 * GREEN_GAIN);
+        data[i] = sample;
+        if (pass !== 0 || i >= warm) {
+          peak = Math.max(peak, Math.abs(sample));
+          squares += sample * sample;
+        }
       }
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 
   /**
@@ -258,6 +289,8 @@ export const GENERATORS = {
    * whole number of cycles per buffer — see `lfoStep()`.
    */
   fan(data, length, sampleRate = 44100) {
+    let peak = 0;
+    let squares = 0;
     const alphaLp = onePoleAlpha(2600, sampleRate);
     // One slow cycle per buffer. Written as a period that already divides
     // BUFFER_DURATION so `lfoStep` has nothing to round and the number here is
@@ -284,12 +317,18 @@ export const GENERATORS = {
         const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
         b6 = white * 0.115926;
         lp += alphaLp * (pink - lp);
-        data[i] = lp * (1 + depth * sinPhase) * FAN_GAIN;
+        const sample = Math.fround(lp * (1 + depth * sinPhase) * FAN_GAIN);
+        data[i] = sample;
         const nextSin = sinPhase * lfoCos + cosPhase * lfoSin;
         cosPhase = cosPhase * lfoCos - sinPhase * lfoSin;
         sinPhase = nextSin;
+        if (pass !== 0 || i >= warm) {
+          peak = Math.max(peak, Math.abs(sample));
+          squares += sample * sample;
+        }
       }
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 
   /**
@@ -305,6 +344,8 @@ export const GENERATORS = {
    * be startled by and nothing that has to line up with the loop point.
    */
   rain(data, length, sampleRate = 44100) {
+    let peak = 0;
+    let squares = 0;
     const { b0, b2, a1, a2 } = bandpassCoeffs(1400, 1.2, sampleRate);
     // Two cycles per buffer — again an exact divisor of BUFFER_DURATION.
     const swell = lfoStep(6, length, sampleRate);
@@ -325,12 +366,18 @@ export const GENERATORS = {
         x2 = x1; x1 = white;
         y2 = y1; y1 = y0;
         const surface = y0 * 0.9 * (1 + depth * sinPhase);
-        data[i] = (bed * 3.5 * 0.65 + surface) * RAIN_GAIN;
+        const sample = Math.fround((bed * 3.5 * 0.65 + surface) * RAIN_GAIN);
+        data[i] = sample;
         const nextSin = sinPhase * swellCos + cosPhase * swellSin;
         cosPhase = cosPhase * swellCos - sinPhase * swellSin;
         sinPhase = nextSin;
+        if (pass !== 0 || i >= warm) {
+          peak = Math.max(peak, Math.abs(sample));
+          squares += sample * sample;
+        }
       }
     }
+    return { peak, rms: Math.sqrt(squares / length) };
   },
 };
 
@@ -347,6 +394,17 @@ export const GENERATORS = {
  * @returns {AudioBuffer}
  */
 export function generateNoiseBuffer(ctx, type, durationSec = BUFFER_DURATION) {
+  return generateMeasuredNoiseBuffer(ctx, type, durationSec).buffer;
+}
+
+/**
+ * Generate a loop with the peak and RMS of the final Float32 samples.
+ * @param {BaseAudioContext} ctx
+ * @param {string} type one of the keys of GENERATORS
+ * @param {number} [durationSec=BUFFER_DURATION]
+ * @returns {{buffer: AudioBuffer, peak: number, rms: number}}
+ */
+export function generateMeasuredNoiseBuffer(ctx, type, durationSec = BUFFER_DURATION) {
   const sampleRate = ctx.sampleRate;
   const length = Math.floor(sampleRate * durationSec);
   const buffer = ctx.createBuffer(1, length, sampleRate);
@@ -357,7 +415,5 @@ export function generateNoiseBuffer(ctx, type, durationSec = BUFFER_DURATION) {
     console.warn(`[complex-noise] unknown noise type "${type}" — falling back to "${DEFAULTS.type}"`);
     generate = GENERATORS[DEFAULTS.type];
   }
-  generate(data, length, sampleRate);
-
-  return buffer;
+  return { buffer, ...generate(data, length, sampleRate) };
 }

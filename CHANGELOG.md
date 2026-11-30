@@ -13,6 +13,16 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/), with 
 
 ---
 
+## EQ headroom — 1 December 2026
+
+- Apply EQ trim only when the playing colour and volume predict peaks above
+  the headroom threshold. Flat EQ keeps the selected volume, including at
+  full volume.
+- Bring in attenuation faster than an EQ boost and restore gain as the
+  filters settle. Keep the existing playback fades independent of EQ.
+
+---
+
 ## Timer status — 12 November 2026
 
 - Keep timer status aligned with the active deadline after a colour change, and

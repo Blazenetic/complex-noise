@@ -2,17 +2,20 @@
 /* global EventTarget */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { FADE_TIME, TYPE_SWITCH_FADE_IN } from '../js/constants.js';
 
 let instance;
 let deferResume = false;
 let nextContextFault = null;
+let nativeHold = false;
 class FakeContext extends EventTarget {
   constructor(options) {
     super();
     instance = this;
     this.options = options;
     this.state = 'suspended';
-    this.currentTime = 0;
+    this.clockStarted = performance.now();
     this.sampleRate = 48000;
     this.baseLatency = 0.02;
     this.outputLatency = 0.03;
@@ -24,8 +27,9 @@ class FakeContext extends EventTarget {
     this.destination = {};
     this.nodes = [];
     this.closeCalls = 0;
-    this.ramps = [];
+    this.gainNodes = [];
   }
+  get currentTime() { return this.fixedTime ?? (performance.now() - this.clockStarted) / 1000; }
   changeState(state) { this.state = state; this.dispatchEvent(new Event('statechange')); }
   resume() {
     this.resumeCalls++;
@@ -67,19 +71,37 @@ class FakeContext extends EventTarget {
     this.nodes.push(node);
     return node;
   }
+  createParam() {
+    const context = this;
+    const param = {
+      value: 0,
+      events: [],
+      cancelScheduledValues(time) { this.events.push(['cancel', time]); },
+      setValueAtTime(value, time) { this.events.push(['anchor', value, time]); },
+      setTargetAtTime(value, time, tau) { this.events.push(['target', value, time, tau]); },
+      linearRampToValueAtTime(value, time) {
+        context.failOnce('initial ramp');
+        this.events.push(['ramp', value, time]);
+      },
+    };
+    if (nativeHold) param.cancelAndHoldAtTime = time => param.events.push(['hold', time]);
+    return param;
+  }
   createBiquadFilter() {
-    return Object.assign(this.createGraphNode('createBiquadFilter'), { frequency: {}, gain: {}, Q: {} });
+    return Object.assign(this.createGraphNode('createBiquadFilter'), {
+      frequency: {}, gain: this.createParam(), Q: {},
+      getFrequencyResponse(frequencies, magnitude, phase) {
+        magnitude.fill(10 ** (this.gain.value / 20));
+        phase.fill(0);
+      },
+    });
   }
   createAnalyser() { return this.createGraphNode('createAnalyser'); }
+  createWaveShaper() { return this.createGraphNode('createWaveShaper'); }
   createGain() {
-    const context = this;
-    return Object.assign(this.createGraphNode('createGain'), {
-      gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {},
-        linearRampToValueAtTime(value) {
-          context.failOnce('initial ramp');
-          context.ramps.push(value);
-        } },
-    });
+    const node = Object.assign(this.createGraphNode('createGain'), { gain: this.createParam() });
+    this.gainNodes.push(node);
+    return node;
   }
   createBuffer(channels, length) {
     this.onBuffer?.();
@@ -119,6 +141,7 @@ async function freshAudio() {
   document.visibilityState = 'visible';
   deferResume = false;
   nextContextFault = null;
+  nativeHold = false;
   const audio = await import(`../js/audio.js?test=${serial++}`);
   audio.setTimerHours(0);
   audio.setType('brown');
@@ -147,7 +170,7 @@ test('explicit Play sets the audio session type before resuming', async () => {
   }
 });
 
-for (const fault of ['createGain', 'createAnalyser', 'createBiquadFilter', 'connect(destination)']) {
+for (const fault of ['createGain', 'createAnalyser', 'createBiquadFilter', 'createWaveShaper', 'connect(destination)']) {
   test(`graph setup rolls back a one-shot ${fault} failure and retries`, async () => {
     const audio = await freshAudio();
     nextContextFault = fault;
@@ -168,14 +191,17 @@ for (const fault of ['createGain', 'createAnalyser', 'createBiquadFilter', 'conn
     assert.equal(instance.state, 'running');
     assert.equal(audio.getIsPlaying(), true);
     assert.equal(instance.sources.length, 1);
-    const [low, mid, high, analyser, gain] = instance.nodes;
+    const [low, mid, high, analyser, volume, envelope, shaper, ...shadow] = instance.nodes;
     assert.equal(instance.sources[0].output, low);
     assert.equal(low.output, mid);
     assert.equal(mid.output, high);
     assert.equal(high.output, analyser);
     assert.equal(audio.getAnalyser(), analyser);
-    assert.equal(analyser.output, gain);
-    assert.equal(gain.output, instance.destination);
+    assert.equal(analyser.output, volume);
+    assert.equal(volume.output, envelope);
+    assert.equal(envelope.output, shaper);
+    assert.equal(shaper.output, instance.destination);
+    assert.ok(shadow.every(node => node.output === null));
     audio.stop(false);
   });
 }
@@ -299,11 +325,131 @@ test('live volume clamps finite input and defaults for unusable input', async ()
     ]) {
       audio.setVolume(input);
       assert.equal(audio.getCurrentVolume(), expected, `volume for ${String(input)}`);
-      assert.equal(instance.ramps.at(-1), expected, 'the gain must follow the clamped volume');
+      assert.equal(instance.gainNodes[0].gain.events.at(-1)[1] * 2, expected, 'the gain must follow the clamped volume');
     }
   } finally {
     audio.stop(false);
   }
+});
+
+for (const withHold of [true, false]) {
+  test(`volume leaves start and stop fades intact with ${withHold ? 'native hold' : 'model fallback'}`, async () => {
+    const audio = await freshAudio();
+    nativeHold = withHold;
+    const pending = audio.play();
+    instance.fixedTime = 0;
+    await pending;
+    const [volume, transport] = instance.gainNodes.map(node => node.gain);
+    assert.deepEqual(transport.events.slice(-2), [['anchor', 0, 0], ['ramp', 1, FADE_TIME]]);
+
+    instance.fixedTime = FADE_TIME / 4;
+    const startEvents = transport.events.length;
+    audio.setVolume(0.23);
+    audio.setVolume(0.24);
+    assert.equal(transport.events.length, startEvents);
+    assert.deepEqual(volume.events.slice(-2), [
+      ['target', 0.115, instance.currentTime, 0.02], ['target', 0.12, instance.currentTime, 0.02],
+    ]);
+
+    // The fake getter deliberately still reads zero. The model yields 0.25.
+    audio.stop();
+    assert.deepEqual(transport.events.slice(-3), [
+      [withHold ? 'hold' : 'cancel', instance.currentTime],
+      ['anchor', 0.25, instance.currentTime],
+      ['ramp', 0, instance.currentTime + FADE_TIME],
+    ]);
+    const stopEvents = transport.events.length;
+    audio.setVolume(0.3);
+    assert.equal(transport.events.length, stopEvents);
+    const fading = instance.sources[0];
+    await audio.play();
+    assert.ok(fading.stopped && fading.disconnected);
+    assert.deepEqual(transport.events.slice(-2), [
+      ['anchor', 0, instance.currentTime], ['ramp', 1, instance.currentTime + FADE_TIME],
+    ]);
+    audio.stop(false);
+  });
+}
+
+test('live EQ targets smooth the filters and boost trim without touching the envelope', async () => {
+  const audio = await freshAudio();
+  audio.setVolume(0.5);
+  await audio.play();
+  const [low, mid, high] = instance.nodes.map(node => node.gain);
+  const [volume, transport] = instance.gainNodes.map(node => node.gain);
+  const startEvents = transport.events.length;
+  instance.fixedTime = 2;
+  audio.setStillEqLow(12);
+  assert.deepEqual(low.events.at(-1), ['target', 12, 2, 0.04]);
+  const boosted = volume.events.at(-1);
+  assert.equal(boosted[0], 'target');
+  assert.ok(boosted[1] > 0 && boosted[1] < 0.25);
+  assert.deepEqual(boosted.slice(2), [2, 0.008]);
+  instance.fixedTime = 3;
+  audio.setStillEqMid(-3);
+  audio.setStillEqHigh(-6);
+  audio.setStillEqLow(0);
+  assert.deepEqual(mid.events.at(-1), ['target', -3, 3, 0.04]);
+  assert.deepEqual(high.events.at(-1), ['target', -6, 3, 0.04]);
+  assert.deepEqual(low.events.slice(-2), [['target', 12, 2, 0.04], ['target', 0, 3, 0.04]]);
+  audio.setStillEqMid(0);
+  audio.setStillEqHigh(0);
+  assert.deepEqual(volume.events.at(-1), ['target', 0.25, 3, 0.12]);
+  assert.equal(transport.events.length, startEvents);
+  audio.stop(false);
+});
+
+test('headroom follows the audible buffer through volume changes and failed replacement', async () => {
+  const audio = await freshAudio();
+  audio.setType('brown');
+  audio.setVolume(1);
+  audio.setStillEqLow(1);
+  audio.setStillEqMid(0);
+  audio.setStillEqHigh(0);
+  const random = Math.random;
+  let seed = 1;
+  Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  try {
+    await audio.play();
+  } finally {
+    Math.random = random;
+  }
+  const gain = instance.gainNodes[0].gain;
+  const brown = gain.events.at(-1)[1];
+  assert.ok(brown > 0 && brown < 0.5);
+  audio.setVolume(0.5);
+  assert.equal(gain.events.at(-1)[1], 0.25);
+  audio.setType('white');
+  audio.setVolume(1);
+  assert.equal(gain.events.at(-1)[1], brown, 'pending selection must use brown headroom');
+  instance.fail = 'start';
+  await until(() => audio.getState().status.includes('failed'));
+  audio.setVolume(1);
+  assert.equal(gain.events.at(-1)[1], brown, 'failed replacement must keep brown headroom');
+  instance.fail = null;
+  audio.setType('white');
+  await until(() => instance.sources.length === 3);
+  assert.equal(gain.events.at(-1)[1], 0.5, 'white has room for +1 dB at full volume');
+  audio.stop(false);
+});
+
+test('colour replacement anchors a full fade after slow buffer generation and a volume nudge', async () => {
+  const audio = await freshAudio();
+  await audio.play();
+  const [volume, transport] = instance.gainNodes.map(node => node.gain);
+  instance.fixedTime = 2;
+  audio.setType('white');
+  const dipEvents = transport.events.length;
+  audio.setVolume(0.23);
+  assert.equal(volume.events.at(-1)[1], 0.115);
+  assert.equal(transport.events.length, dipEvents);
+  instance.fixedTime = 2.2;
+  instance.onBuffer = () => { instance.fixedTime += 0.4; };
+  await until(() => instance.sources.length === 2);
+  assert.deepEqual(transport.events.slice(-2), [
+    ['anchor', 0, instance.currentTime], ['ramp', 1, instance.currentTime + TYPE_SWITCH_FADE_IN],
+  ]);
+  audio.stop(false);
 });
 
 test('stop cancels an unresolved first play without creating a source', async () => {
@@ -425,7 +571,7 @@ test('source failures preserve the old loop and timer and allow a retry', async 
     assert.equal(previous.stopped, false, fault);
     assert.equal(previous.disconnected, false, fault);
     assert.ok(audio.getTimerRemainingMs() > 0 && audio.getTimerRemainingMs() <= remaining, fault);
-    assert.equal(instance.ramps.at(-1), audio.getCurrentVolume(), fault);
+    assert.equal(instance.gainNodes[1].gain.events.at(-1)[1], 1, fault);
     if (fault === 'connect' || fault === 'start') {
       assert.equal(instance.sources[1].stopped, true, fault);
       assert.equal(instance.sources[1].disconnected, true, fault);
@@ -503,7 +649,7 @@ test('a deadline crossed during replacement stops without restoring gain', async
       audio.setType('white');
       await until(() => !audio.getIsPlaying());
       assert.equal(audio.getState().status, 'Sleep timer ended');
-      assert.equal(instance.ramps.at(-1), 0, 'no fade back after expiry');
+      assert.equal(instance.gainNodes[1].gain.events.at(-1)[1], 0, 'no fade back after expiry');
       assert.equal(audio.getTimerRemainingMs(), 0);
     } finally {
       Date.now = now;

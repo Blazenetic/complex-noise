@@ -1,0 +1,411 @@
+=== EQ step probe (final) ===
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":-12,"to":12,"db":-0.12493295593874743}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-8.159746584236474}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":0,"to":12,"db":-0.06436558855833201}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":12,"to":0,"db":-0.9597011898796264}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-3.305833734047396}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":0,"to":12,"db":0}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":12,"to":0,"db":-2.310049077303141}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":-12,"to":12,"db":0}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-5.038690643665566}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":0,"to":12,"db":0}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":12,"to":0,"db":-3.109798641472632}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":-12,"to":12,"db":-0.12493179498977322}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":12,"to":-12,"db":-8.159742262136671}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":0,"to":12,"db":-3.5857600244209102}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":12,"to":0,"db":-0.17297753271856936}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":12,"to":-12,"db":-3.305833293325244}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":0,"to":12,"db":-1.9884172960807596}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":12,"to":0,"db":-0.006305868635628144}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":-12,"to":12,"db":0}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":12,"to":-12,"db":-5.010552253208326}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":0,"to":12,"db":-2.6732921361456583}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":12,"to":0,"db":-0.004618319683092922}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":-12,"to":12,"db":0}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-1.0327581015216674}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":0,"to":12,"db":0}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":12,"to":0,"db":-0.9069911510029767}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":0,"to":12,"db":0}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":12,"to":0,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":-12,"to":12,"db":-0.018423714616103943}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-1.98481155469329}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":0,"to":12,"db":-0.009207239784126083}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":12,"to":0,"db":-1.6297552718640862}
+{"type":"white","band":2,"volume":1,"seed":1,"from":-12,"to":12,"db":0}
+{"type":"white","band":2,"volume":1,"seed":1,"from":12,"to":-12,"db":-1.0325438657672374}
+{"type":"white","band":2,"volume":1,"seed":1,"from":0,"to":12,"db":-0.13762797726015655}
+{"type":"white","band":2,"volume":1,"seed":1,"from":12,"to":0,"db":-0.004468168868858712}
+{"type":"white","band":2,"volume":1,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"white","band":2,"volume":1,"seed":2,"from":12,"to":-12,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":1,"seed":2,"from":0,"to":12,"db":-0.024451347289835612}
+{"type":"white","band":2,"volume":1,"seed":2,"from":12,"to":0,"db":-0.002857856954486663}
+{"type":"white","band":2,"volume":1,"seed":3,"from":-12,"to":12,"db":-0.018423714616103943}
+{"type":"white","band":2,"volume":1,"seed":3,"from":12,"to":-12,"db":-1.98481155469329}
+{"type":"white","band":2,"volume":1,"seed":3,"from":0,"to":12,"db":-0.011262520975101515}
+{"type":"white","band":2,"volume":1,"seed":3,"from":12,"to":0,"db":-0.002450712191679843}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-4.185582808351544}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":0,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":12,"to":0,"db":-3.8196927119137314}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":0,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":12,"to":0,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-6.430797607907701}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":0,"to":12,"db":0}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":12,"to":0,"db":-6.39443021004923}
+{"type":"green","band":1,"volume":1,"seed":1,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":1,"seed":1,"from":12,"to":-12,"db":-4.092412272174026}
+{"type":"green","band":1,"volume":1,"seed":1,"from":0,"to":12,"db":-0.1504798894570784}
+{"type":"green","band":1,"volume":1,"seed":1,"from":12,"to":0,"db":-0.0026540283263694147}
+{"type":"green","band":1,"volume":1,"seed":2,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":1,"seed":2,"from":12,"to":-12,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":1,"seed":2,"from":0,"to":12,"db":0}
+{"type":"green","band":1,"volume":1,"seed":2,"from":12,"to":0,"db":-1.6648604877979132}
+{"type":"green","band":1,"volume":1,"seed":3,"from":-12,"to":12,"db":0}
+{"type":"green","band":1,"volume":1,"seed":3,"from":12,"to":-12,"db":-6.414098911858802}
+{"type":"green","band":1,"volume":1,"seed":3,"from":0,"to":12,"db":0}
+{"type":"green","band":1,"volume":1,"seed":3,"from":12,"to":0,"db":-1.4484739646411309}
+=== EQ step probe (mutant) ===
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":-12,"to":12,"db":1.2476987213207043}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-8.159746584236474}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":0,"to":12,"db":1.4715962320009288}
+{"type":"brown","band":0,"volume":0.5,"seed":1,"from":12,"to":0,"db":-0.9597011898796264}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":-12,"to":12,"db":1.3970566607068369}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-3.305833734047396}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":0,"to":12,"db":1.7434005572215447}
+{"type":"brown","band":0,"volume":0.5,"seed":2,"from":12,"to":0,"db":-2.310049077303141}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":-12,"to":12,"db":0.16020857633308921}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-5.038690643665566}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":0,"to":12,"db":0.47702038646155775}
+{"type":"brown","band":0,"volume":0.5,"seed":3,"from":12,"to":0,"db":-3.109798641472632}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":-12,"to":12,"db":1.247696323920315}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":12,"to":-12,"db":-8.159742262136671}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":0,"to":12,"db":-0.45506989047644825}
+{"type":"brown","band":0,"volume":1,"seed":1,"from":12,"to":0,"db":-0.17297753271856936}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":-12,"to":12,"db":1.4835062949548583}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":12,"to":-12,"db":-3.305833293325244}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":0,"to":12,"db":2.1008702012399163}
+{"type":"brown","band":0,"volume":1,"seed":2,"from":12,"to":0,"db":-0.006305868635628144}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":-12,"to":12,"db":0.2618814866159141}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":12,"to":-12,"db":-5.010552253208326}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":0,"to":12,"db":1.4750406174268913}
+{"type":"brown","band":0,"volume":1,"seed":3,"from":12,"to":0,"db":-0.004618319683092922}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":-12,"to":12,"db":2.627024297803387}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-1.0327581015216674}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":0,"to":12,"db":3.4473683008267213}
+{"type":"white","band":2,"volume":0.5,"seed":1,"from":12,"to":0,"db":-0.9069911510029767}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":-12,"to":12,"db":2.948072667553823}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":0,"to":12,"db":3.422238712870775}
+{"type":"white","band":2,"volume":0.5,"seed":2,"from":12,"to":0,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":-12,"to":12,"db":3.018513294729149}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-1.98481155469329}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":0,"to":12,"db":3.526414379150572}
+{"type":"white","band":2,"volume":0.5,"seed":3,"from":12,"to":0,"db":-1.6297552718640862}
+{"type":"white","band":2,"volume":1,"seed":1,"from":-12,"to":12,"db":2.6410237866870627}
+{"type":"white","band":2,"volume":1,"seed":1,"from":12,"to":-12,"db":-1.0325438657672374}
+{"type":"white","band":2,"volume":1,"seed":1,"from":0,"to":12,"db":7.811347933954369}
+{"type":"white","band":2,"volume":1,"seed":1,"from":12,"to":0,"db":-0.004468168868858712}
+{"type":"white","band":2,"volume":1,"seed":2,"from":-12,"to":12,"db":2.9713351296363544}
+{"type":"white","band":2,"volume":1,"seed":2,"from":12,"to":-12,"db":-0.5698019219435164}
+{"type":"white","band":2,"volume":1,"seed":2,"from":0,"to":12,"db":7.8736123352010186}
+{"type":"white","band":2,"volume":1,"seed":2,"from":12,"to":0,"db":-0.002857856954486663}
+{"type":"white","band":2,"volume":1,"seed":3,"from":-12,"to":12,"db":3.038855754036949}
+{"type":"white","band":2,"volume":1,"seed":3,"from":12,"to":-12,"db":-1.98481155469329}
+{"type":"white","band":2,"volume":1,"seed":3,"from":0,"to":12,"db":8.317917868501258}
+{"type":"white","band":2,"volume":1,"seed":3,"from":12,"to":0,"db":-0.002450712191679843}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":-12,"to":12,"db":0.001814485410339511}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":12,"to":-12,"db":-4.185582808351544}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":0,"to":12,"db":0.001814485410339511}
+{"type":"green","band":1,"volume":0.5,"seed":1,"from":12,"to":0,"db":-3.8196927119137314}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":-12,"to":12,"db":0.00039807725118664586}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":12,"to":-12,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":0,"to":12,"db":0.00039807725118664586}
+{"type":"green","band":1,"volume":0.5,"seed":2,"from":12,"to":0,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":-12,"to":12,"db":0.002782485808155718}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":12,"to":-12,"db":-6.430797607907701}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":0,"to":12,"db":0.002782485808155718}
+{"type":"green","band":1,"volume":0.5,"seed":3,"from":12,"to":0,"db":-6.39443021004923}
+{"type":"green","band":1,"volume":1,"seed":1,"from":-12,"to":12,"db":0.9507862616987748}
+{"type":"green","band":1,"volume":1,"seed":1,"from":12,"to":-12,"db":-4.092412272174026}
+{"type":"green","band":1,"volume":1,"seed":1,"from":0,"to":12,"db":2.644398746746244}
+{"type":"green","band":1,"volume":1,"seed":1,"from":12,"to":0,"db":-0.0026540283263694147}
+{"type":"green","band":1,"volume":1,"seed":2,"from":-12,"to":12,"db":0.0016693650742703498}
+{"type":"green","band":1,"volume":1,"seed":2,"from":12,"to":-12,"db":-3.0413280997254324}
+{"type":"green","band":1,"volume":1,"seed":2,"from":0,"to":12,"db":0.7999107784734267}
+{"type":"green","band":1,"volume":1,"seed":2,"from":12,"to":0,"db":-1.6648604877979132}
+{"type":"green","band":1,"volume":1,"seed":3,"from":-12,"to":12,"db":0.017570642407302585}
+{"type":"green","band":1,"volume":1,"seed":3,"from":12,"to":-12,"db":-6.414098911858802}
+{"type":"green","band":1,"volume":1,"seed":3,"from":0,"to":12,"db":0.49464977394707615}
+{"type":"green","band":1,"volume":1,"seed":3,"from":12,"to":0,"db":-1.4484739646411309}
+
+=== Focused tests with the attack mutation (exit 1) ===
+FFF
+
+  ✗ EQ steps on brown stay within 0.5 dB of the louder settled pre-shaper peak  1388ms
+      brown band 0 -12→12 dB at volume 0.5, seed 1: peak 1.248 dB above reference
+  ✗ EQ steps on green stay within 0.5 dB of the louder settled pre-shaper peak  1465ms
+      green band 1 -12→12 dB at volume 1, seed 1: peak 0.951 dB above reference
+  ✗ EQ steps on white stay within 0.5 dB of the louder settled pre-shaper peak  1416ms
+      white band 2 -12→12 dB at volume 0.5, seed 1: peak 2.627 dB above reference
+
+0/3 passed in 1.5s (4 workers)
+failed: EQ steps on brown stay within 0.5 dB of the louder settled pre-shaper peak, EQ steps on green stay within 0.5 dB of the louder settled pre-shaper peak, EQ steps on white stay within 0.5 dB of the louder settled pre-shaper peak
+
+=== Play preparation (legacy) ===
+{"type":"brown","volume":0.22,"seed":1,"preparationMs":13.100000001490116}
+{"type":"brown","volume":0.22,"seed":2,"preparationMs":9.700000002980232}
+{"type":"brown","volume":0.22,"seed":3,"preparationMs":7.699999995529652}
+{"type":"brown","volume":1,"seed":1,"preparationMs":8.5}
+{"type":"brown","volume":1,"seed":2,"preparationMs":7.199999995529652}
+{"type":"brown","volume":1,"seed":3,"preparationMs":7.700000002980232}
+{"type":"pink","volume":0.22,"seed":1,"preparationMs":12.399999998509884}
+{"type":"pink","volume":0.22,"seed":2,"preparationMs":16.600000001490116}
+{"type":"pink","volume":0.22,"seed":3,"preparationMs":9.799999997019768}
+{"type":"pink","volume":1,"seed":1,"preparationMs":10.899999998509884}
+{"type":"pink","volume":1,"seed":2,"preparationMs":11.100000001490116}
+{"type":"pink","volume":1,"seed":3,"preparationMs":9.699999995529652}
+{"type":"white","volume":0.22,"seed":1,"preparationMs":6.100000001490116}
+{"type":"white","volume":0.22,"seed":2,"preparationMs":6.200000002980232}
+{"type":"white","volume":0.22,"seed":3,"preparationMs":9.200000002980232}
+{"type":"white","volume":1,"seed":1,"preparationMs":6}
+{"type":"white","volume":1,"seed":2,"preparationMs":5.800000004470348}
+{"type":"white","volume":1,"seed":3,"preparationMs":6.100000001490116}
+{"type":"green","volume":0.22,"seed":1,"preparationMs":12.599999994039536}
+{"type":"green","volume":0.22,"seed":2,"preparationMs":11.5}
+{"type":"green","volume":0.22,"seed":3,"preparationMs":10.399999998509884}
+{"type":"green","volume":1,"seed":1,"preparationMs":10.900000005960464}
+{"type":"green","volume":1,"seed":2,"preparationMs":10.899999998509884}
+{"type":"green","volume":1,"seed":3,"preparationMs":6.700000002980232}
+{"type":"fan","volume":0.22,"seed":1,"preparationMs":19.799999997019768}
+{"type":"fan","volume":0.22,"seed":2,"preparationMs":21.700000002980232}
+{"type":"fan","volume":0.22,"seed":3,"preparationMs":12.100000001490116}
+{"type":"fan","volume":1,"seed":1,"preparationMs":14.800000004470348}
+{"type":"fan","volume":1,"seed":2,"preparationMs":14.199999995529652}
+{"type":"fan","volume":1,"seed":3,"preparationMs":25}
+{"type":"rain","volume":0.22,"seed":1,"preparationMs":16.100000001490116}
+{"type":"rain","volume":0.22,"seed":2,"preparationMs":14.199999995529652}
+{"type":"rain","volume":0.22,"seed":3,"preparationMs":13.100000001490116}
+{"type":"rain","volume":1,"seed":1,"preparationMs":13.100000001490116}
+{"type":"rain","volume":1,"seed":2,"preparationMs":12.800000004470348}
+{"type":"rain","volume":1,"seed":3,"preparationMs":7.600000001490116}
+
+=== Play preparation (before) ===
+{"type":"brown","volume":0.22,"seed":1,"preparationMs":17.19999999552965}
+{"type":"brown","volume":0.22,"seed":2,"preparationMs":19.5}
+{"type":"brown","volume":0.22,"seed":3,"preparationMs":13.199999995529652}
+{"type":"brown","volume":1,"seed":1,"preparationMs":21.5}
+{"type":"brown","volume":1,"seed":2,"preparationMs":11.699999995529652}
+{"type":"brown","volume":1,"seed":3,"preparationMs":15.399999998509884}
+{"type":"pink","volume":0.22,"seed":1,"preparationMs":19.399999998509884}
+{"type":"pink","volume":0.22,"seed":2,"preparationMs":25.5}
+{"type":"pink","volume":0.22,"seed":3,"preparationMs":15.599999994039536}
+{"type":"pink","volume":1,"seed":1,"preparationMs":19.600000001490116}
+{"type":"pink","volume":1,"seed":2,"preparationMs":18.399999998509884}
+{"type":"pink","volume":1,"seed":3,"preparationMs":15.300000004470348}
+{"type":"white","volume":0.22,"seed":1,"preparationMs":14.799999997019768}
+{"type":"white","volume":0.22,"seed":2,"preparationMs":20.899999998509884}
+{"type":"white","volume":0.22,"seed":3,"preparationMs":12.799999997019768}
+{"type":"white","volume":1,"seed":1,"preparationMs":13.799999997019768}
+{"type":"white","volume":1,"seed":2,"preparationMs":13.799999997019768}
+{"type":"white","volume":1,"seed":3,"preparationMs":14}
+{"type":"green","volume":0.22,"seed":1,"preparationMs":23.100000001490116}
+{"type":"green","volume":0.22,"seed":2,"preparationMs":16.399999998509884}
+{"type":"green","volume":0.22,"seed":3,"preparationMs":18}
+{"type":"green","volume":1,"seed":1,"preparationMs":18.299999997019768}
+{"type":"green","volume":1,"seed":2,"preparationMs":16.399999998509884}
+{"type":"green","volume":1,"seed":3,"preparationMs":17.099999994039536}
+{"type":"fan","volume":0.22,"seed":1,"preparationMs":23.299999997019768}
+{"type":"fan","volume":0.22,"seed":2,"preparationMs":28.399999998509884}
+{"type":"fan","volume":0.22,"seed":3,"preparationMs":18.5}
+{"type":"fan","volume":1,"seed":1,"preparationMs":39.5}
+{"type":"fan","volume":1,"seed":2,"preparationMs":24}
+{"type":"fan","volume":1,"seed":3,"preparationMs":24.69999999552965}
+{"type":"rain","volume":0.22,"seed":1,"preparationMs":23.80000000447035}
+{"type":"rain","volume":0.22,"seed":2,"preparationMs":24}
+{"type":"rain","volume":0.22,"seed":3,"preparationMs":20.899999998509884}
+{"type":"rain","volume":1,"seed":1,"preparationMs":21.899999998509884}
+{"type":"rain","volume":1,"seed":2,"preparationMs":24.899999998509884}
+{"type":"rain","volume":1,"seed":3,"preparationMs":13.299999997019768}
+
+=== Play preparation (after) ===
+{"type":"brown","volume":0.22,"seed":1,"preparationMs":17.30000000447035}
+{"type":"brown","volume":0.22,"seed":2,"preparationMs":21}
+{"type":"brown","volume":0.22,"seed":3,"preparationMs":16.600000001490116}
+{"type":"brown","volume":1,"seed":1,"preparationMs":18.5}
+{"type":"brown","volume":1,"seed":2,"preparationMs":16.5}
+{"type":"brown","volume":1,"seed":3,"preparationMs":13.699999995529652}
+{"type":"pink","volume":0.22,"seed":1,"preparationMs":21.100000001490116}
+{"type":"pink","volume":0.22,"seed":2,"preparationMs":24.80000000447035}
+{"type":"pink","volume":0.22,"seed":3,"preparationMs":18.599999994039536}
+{"type":"pink","volume":1,"seed":1,"preparationMs":20.69999999552965}
+{"type":"pink","volume":1,"seed":2,"preparationMs":20.399999998509884}
+{"type":"pink","volume":1,"seed":3,"preparationMs":16.600000001490116}
+{"type":"white","volume":0.22,"seed":1,"preparationMs":11}
+{"type":"white","volume":0.22,"seed":2,"preparationMs":14.800000004470348}
+{"type":"white","volume":0.22,"seed":3,"preparationMs":12.100000001490116}
+{"type":"white","volume":1,"seed":1,"preparationMs":13}
+{"type":"white","volume":1,"seed":2,"preparationMs":12}
+{"type":"white","volume":1,"seed":3,"preparationMs":9.200000002980232}
+{"type":"green","volume":0.22,"seed":1,"preparationMs":19.799999997019768}
+{"type":"green","volume":0.22,"seed":2,"preparationMs":16.399999998509884}
+{"type":"green","volume":0.22,"seed":3,"preparationMs":15.299999997019768}
+{"type":"green","volume":1,"seed":1,"preparationMs":16}
+{"type":"green","volume":1,"seed":2,"preparationMs":16.200000002980232}
+{"type":"green","volume":1,"seed":3,"preparationMs":9.899999998509884}
+{"type":"fan","volume":0.22,"seed":1,"preparationMs":24.700000002980232}
+{"type":"fan","volume":0.22,"seed":2,"preparationMs":27.30000000447035}
+{"type":"fan","volume":0.22,"seed":3,"preparationMs":18.80000000447035}
+{"type":"fan","volume":1,"seed":1,"preparationMs":55.20000000298023}
+{"type":"fan","volume":1,"seed":2,"preparationMs":27}
+{"type":"fan","volume":1,"seed":3,"preparationMs":20.700000002980232}
+{"type":"rain","volume":0.22,"seed":1,"preparationMs":23.400000005960464}
+{"type":"rain","volume":0.22,"seed":2,"preparationMs":23}
+{"type":"rain","volume":0.22,"seed":3,"preparationMs":17.299999997019768}
+{"type":"rain","volume":1,"seed":1,"preparationMs":17.69999999552965}
+{"type":"rain","volume":1,"seed":2,"preparationMs":19.80000000447035}
+{"type":"rain","volume":1,"seed":3,"preparationMs":13.299999997019768}
+
+=== p2 (before) ===
+{
+ "sanityMetric": 199,
+ "tech03_false": {
+  "gainAtNewSourceStart": [
+   0
+  ],
+  "finalGain": 0.2199999988079071,
+  "startPreparationMs": [
+   18.100000001490116
+  ],
+  "vol": 0.22
+ },
+ "tech03_true": {
+  "gainAtNewSourceStart": [
+   0
+  ],
+  "finalGain": 0.23000000417232513,
+  "startPreparationMs": [
+   15.699999995529652
+  ],
+  "vol": 0.23
+ }
+}
+
+=== p2 (after) ===
+{
+ "sanityMetric": 205,
+ "tech03_false": {
+  "gainAtNewSourceStart": [
+   0
+  ],
+  "finalGain": 0.2199999988079071,
+  "startPreparationMs": [
+   8.399999998509884
+  ],
+  "vol": 0.22
+ },
+ "tech03_true": {
+  "gainAtNewSourceStart": [
+   0
+  ],
+  "finalGain": 0.23000000417232513,
+  "startPreparationMs": [
+   22.400000005960464
+  ],
+  "vol": 0.23
+ }
+}
+
+=== p3 (before) ===
+stall 0 [[10,0.189],[31,0.157],[50,0.157],[70,0.126],[90,0.095],[113,0.064],[130,0.032],[150,0.001],[182,0],[200,0],[220,0.019],[240,0.038],[260,0.056],[280,0.075],[300,0.094],[320,0.113],[340,0.131],[360,0.15],[380,0.169],[400,0.188],[420,0.206],[440,0.22],[464,0.22],[480,0.22],[500,0.22],[520,0.22],[540,0.22],[560,0.22],[580,0.22],[600,0.22],[620,0.22],[640,0.22],[665,0.22],[680,0.22],[700,0.22],[720,0.22],[740,0.22],[765,0.22],[780,0.22],[800,0.22]]
+stall 60 [[10,0.22],[30,0.189],[50,0.157],[70,0.126],[90,0.095],[110,0.064],[130,0.032],[150,0.001],[170,0],[260,0.019],[280,0.038],[300,0.056],[323,0.075],[340,0.094],[362,0.113],[380,0.113],[400,0.131],[420,0.15],[440,0.169],[460,0.188],[484,0.206],[500,0.22],[525,0.22],[540,0.22],[560,0.22],[580,0.22],[601,0.22],[621,0.22],[640,0.22],[660,0.22],[680,0.22],[700,0.22],[720,0.22],[740,0.22],[760,0.22],[784,0.22],[800,0.22],[820,0.22],[840,0.22],[860,0.22]]
+stall 150 [[13,0.22],[30,0.189],[51,0.157],[70,0.126],[91,0.095],[113,0.064],[130,0.032],[150,0.001],[344,0],[360,0.019],[381,0.038],[400,0.056],[423,0.075],[440,0.075],[460,0.094],[480,0.113],[500,0.131],[520,0.15],[540,0.169],[560,0.188],[581,0.206],[600,0.22],[620,0.22],[640,0.22],[660,0.22],[685,0.22],[700,0.22],[720,0.22],[740,0.22],[760,0.22],[783,0.22],[800,0.22],[820,0.22],[840,0.22],[860,0.22],[883,0.22],[900,0.22]]
+stall 400 [[10,0.22],[30,0.189],[50,0.157],[70,0.126],[90,0.095],[110,0.064],[130,0.032],[150,0.001],[594,0.019],[610,0.019],[630,0.038],[650,0.056],[670,0.075],[694,0.094],[710,0.113],[730,0.131],[751,0.15],[771,0.169],[794,0.188],[810,0.206],[831,0.22],[850,0.22],[870,0.22],[896,0.22]]
+
+=== p3 (after) ===
+stall 0 [[10,0.189],[30,0.157],[50,0.126],[70,0.095],[90,0.095],[110,0.064],[130,0.032],[150,0.001],[182,0],[200,0.019],[220,0.038],[241,0.056],[260,0.056],[280,0.075],[300,0.094],[320,0.113],[341,0.131],[360,0.15],[380,0.169],[400,0.188],[420,0.206],[441,0.22],[460,0.22],[480,0.22],[500,0.22],[520,0.22],[541,0.22],[560,0.22],[580,0.22],[600,0.22],[620,0.22],[641,0.22],[660,0.22],[680,0.22],[700,0.22],[720,0.22],[742,0.22],[760,0.22],[780,0.22],[800,0.22]]
+stall 60 [[10,0.189],[30,0.157],[50,0.126],[70,0.095],[90,0.064],[110,0.032],[130,0.001],[150,0.001],[244,0],[260,0.019],[280,0.038],[301,0.056],[320,0.056],[340,0.075],[360,0.094],[380,0.113],[403,0.131],[420,0.15],[440,0.169],[460,0.188],[480,0.206],[502,0.22],[520,0.22],[540,0.22],[560,0.22],[580,0.22],[602,0.22],[620,0.22],[640,0.22],[660,0.22],[680,0.22],[702,0.22],[720,0.22],[740,0.22],[760,0.22],[780,0.22],[800,0.22],[820,0.22],[840,0.22],[860,0.22]]
+stall 150 [[10,0.22],[30,0.189],[50,0.157],[70,0.126],[90,0.095],[110,0.064],[130,0.032],[150,0.001],[170,0.001],[350,0],[370,0.019],[390,0.038],[410,0.056],[431,0.075],[450,0.094],[470,0.113],[490,0.113],[510,0.131],[531,0.15],[550,0.169],[570,0.188],[590,0.206],[610,0.22],[632,0.22],[650,0.22],[670,0.22],[690,0.22],[710,0.22],[731,0.22],[750,0.22],[770,0.22],[790,0.22],[810,0.22],[831,0.22],[850,0.22],[870,0.22],[890,0.22]]
+stall 400 [[10,0.22],[30,0.189],[50,0.157],[70,0.126],[90,0.095],[110,0.064],[130,0.032],[150,0.001],[588,0],[600,0.019],[620,0.038],[640,0.056],[661,0.075],[680,0.075],[700,0.094],[720,0.113],[740,0.131],[761,0.15],[780,0.169],[800,0.188],[820,0.206],[840,0.22],[862,0.22],[880,0.22],[900,0.22]]
+
+=== p5 (before) ===
+brown default eq0 vol.22: peak 0.21 rmsdB -27.0
+brown low+12 vol.22: peak 0.51 rmsdB -17.7
+brown low+12 vol.30: peak 0.69 rmsdB -15.0
+brown low+12 vol.5: peak 1.16 rmsdB -10.6  CLIPS
+brown all+12 vol.22: peak 0.65 rmsdB -16.8
+brown all+12 vol.30: peak 0.89 rmsdB -14.1
+brown eq0 vol1: peak 0.97 rmsdB -13.9
+pink default eq0 vol.22: peak 0.20 rmsdB -27.3
+pink low+12 vol.22: peak 0.49 rmsdB -18.3
+pink low+12 vol.30: peak 0.67 rmsdB -15.6
+pink low+12 vol.5: peak 1.12 rmsdB -11.2  CLIPS
+pink all+12 vol.22: peak 0.62 rmsdB -16.5
+pink all+12 vol.30: peak 0.85 rmsdB -13.8
+pink eq0 vol1: peak 0.90 rmsdB -14.2
+fan default eq0 vol.22: peak 0.21 rmsdB -27.3
+fan low+12 vol.22: peak 0.53 rmsdB -17.2
+fan low+12 vol.30: peak 0.73 rmsdB -14.5
+fan low+12 vol.5: peak 1.21 rmsdB -10.1  CLIPS
+fan all+12 vol.22: peak 0.66 rmsdB -16.5
+fan all+12 vol.30: peak 0.90 rmsdB -13.8
+fan eq0 vol1: peak 0.94 rmsdB -14.1
+white default eq0 vol.22: peak 0.11 rmsdB -23.9
+white low+12 vol.22: peak 0.18 rmsdB -23.5
+white low+12 vol.30: peak 0.24 rmsdB -20.8
+white low+12 vol.5: peak 0.40 rmsdB -16.4
+white all+12 vol.22: peak 0.61 rmsdB -12.5
+white all+12 vol.30: peak 0.83 rmsdB -9.8
+white eq0 vol1: peak 0.50 rmsdB -10.8
+
+=== p5 (after) ===
+brown default eq0 vol.22: peak 0.21 rmsdB -27.0
+brown low+12 vol.22: peak 0.51 rmsdB -17.7
+brown low+12 vol.30: peak 0.69 rmsdB -15.0
+brown low+12 vol.5: peak 1.16 rmsdB -10.6  CLIPS
+brown all+12 vol.22: peak 0.65 rmsdB -16.8
+brown all+12 vol.30: peak 0.89 rmsdB -14.1
+brown eq0 vol1: peak 0.97 rmsdB -13.9
+pink default eq0 vol.22: peak 0.20 rmsdB -27.3
+pink low+12 vol.22: peak 0.49 rmsdB -18.3
+pink low+12 vol.30: peak 0.67 rmsdB -15.6
+pink low+12 vol.5: peak 1.12 rmsdB -11.2  CLIPS
+pink all+12 vol.22: peak 0.62 rmsdB -16.5
+pink all+12 vol.30: peak 0.85 rmsdB -13.8
+pink eq0 vol1: peak 0.90 rmsdB -14.2
+fan default eq0 vol.22: peak 0.21 rmsdB -27.3
+fan low+12 vol.22: peak 0.53 rmsdB -17.2
+fan low+12 vol.30: peak 0.73 rmsdB -14.5
+fan low+12 vol.5: peak 1.21 rmsdB -10.1  CLIPS
+fan all+12 vol.22: peak 0.66 rmsdB -16.5
+fan all+12 vol.30: peak 0.90 rmsdB -13.8
+fan eq0 vol1: peak 0.94 rmsdB -14.1
+white default eq0 vol.22: peak 0.11 rmsdB -23.9
+white low+12 vol.22: peak 0.18 rmsdB -23.5
+white low+12 vol.30: peak 0.24 rmsdB -20.8
+white low+12 vol.5: peak 0.40 rmsdB -16.4
+white all+12 vol.22: peak 0.61 rmsdB -12.5
+white all+12 vol.30: peak 0.83 rmsdB -9.8
+white eq0 vol1: peak 0.50 rmsdB -10.8
+
+=== p7 (before) ===
+volume nudge during fade-in [["before nudge",0.042],[11,0.042],[21,0.048],[31,0.048],[42,0.054],[52,0.054],[68,0.06]]
+stored volume 22 -> 0.22
+stored volume 1.5 -> 0.22
+stored volume -3 -> 0.22
+stored volume abc -> 0.22
+stored volume 0 -> 0
+
+=== p7 (after) ===
+volume nudge during fade-in [["before nudge",0.036],[10,0.036],[21,0.043],[31,0.043],[41,0.049],[51,0.049],[61,0.054]]
+stored volume 22 -> 0.22
+stored volume 1.5 -> 0.22
+stored volume -3 -> 0.22
+stored volume abc -> 0.22
+stored volume 0 -> 0

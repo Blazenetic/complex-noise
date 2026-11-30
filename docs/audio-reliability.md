@@ -63,9 +63,96 @@ A separate seeded numerical investigation generated 24 brown and 24 white
 minimum measured 128-sample RMS was 0.0436 for brown and 0.2351 for white; wrap
 steps remained below the maximum internal adjacent-sample steps. This bounded
 sample set rules out neither all random sequences nor device interruptions.
-Brown can exceed ±1 before master gain (maximum 1.087 in that set); normal soft
-volume provides headroom, while high volume plus EQ boost remains a separate
-clipping risk. No limiter or gain change is introduced without listening tests.
+Brown can exceed ±1 before master gain (maximum 1.087 in that set).
+The output stages below reserve headroom for EQ boosts and catch remaining peaks.
+
+## Output gain and colour changes
+
+The analyser reads the filtered noise before the listening volume and transport
+envelope. Volume changes use a 20 ms smoothing time constant. The independent
+envelope controls start, stop and colour changes. Each ramp starts from an
+explicit anchor, using the envelope's value on the audio clock when a fade is
+interrupted. Colour replacement waits for the dip during playback and starts a
+full 250 ms rise after generating the new buffer. A failed replacement restores
+the existing loop.
+
+EQ changes use a 40 ms time constant. Each generator accumulates peak and RMS
+from its final samples, counting the loop head on the seam pass. The engine
+retains two 4,096-sample windows around the quarter and three-quarter points.
+At the first non-flat EQ setting it applies Hann-windowed FFTs using reusable
+scratch arrays, then releases the sampled windows. Play at flat EQ skips the
+FFTs. Three unconnected EQ filters measure the complex response of the target
+cascade. For a flat signal $x$ and cascade
+response $H$, the spectrum weighted by $|H - 1|^2$ estimates the RMS of the
+EQ contribution $d = (H - 1)x$. The pre-shaper peak estimate is requested
+volume × (flat peak + 5.15 × RMS of that contribution). The multiplier allows
+for rare peaks, and the estimate includes changes in phase. Volume changes
+reuse the estimate. A colour change replaces the model only after the new
+source starts successfully. The model requires no per-frame work.
+
+The effective trim ceiling is the greater of 0.8 and the buffer's unfiltered
+peak at the requested volume. If the estimate exceeds that ceiling, trim is
+the ceiling divided by the estimate. Flat EQ always has exactly unity trim,
+so natural peaks reach the shaper at the requested volume. The trim converges
+to unity as the EQ returns to flat. With strong boosts, moving the volume
+slider higher can leave the output near the same level once it reaches the
+headroom ceiling. Strong cuts can also engage trim because the estimate
+includes the full change to the waveform. EQ still changes the spectral balance.
+
+When an EQ change needs more attenuation, the listening gain moves towards it
+with an 8 ms time constant. Gain recovery uses 120 ms so it follows the
+settling filters. The listening gain also pre-scales by 0.5. The final
+WaveShaper compensates for that scaling below 0.8 in original signal units
+and smoothly approaches ±0.9 across the shoulder, with its input range
+extending to ±2 original units. The shaper is always in the graph and uses
+no oversampling. At full volume with flat EQ, the largest measured RMS
+change across all six colours and seeds 1–3 was 0.00016 dB. The highest
+residual relative to the input was −61.27 dB.
+
+### Chromium output measurements
+
+The corner scan renders each of the six colours at volumes 0.22, 0.5 and 1
+for all non-flat combinations of −12, 0 and +12 dB, with flat controls at
+each volume. It measures the app's pre-shaper signal in original units and
+the corresponding destination samples. The transition test compares peaks
+in the same buffer slice before the shaper. It covers both directions for
+−12 ↔ +12 dB and 0 ↔ +12 dB at volumes 0.5 and 1, using brown bass, green
+mid-band and white treble. See the [round-two evidence](../.codex/evidence/2026-11-30/audio/eq-round2.md)
+for the seed sets, full corner results, attack mutation and matched transport
+and preparation measurements.
+
+These seeded Chromium renders exercise the controller and shaper. The
+spectral model estimates peaks, so other buffers, browser engines and
+automation sequences can yield different results. A natural flat peak can
+exceed 1.0, in which case the effective trim ceiling preserves that reference
+as a small EQ change approaches flat. Physical-device playback and battery
+cost remain unmeasured.
+
+### Output RMS and trim
+
+These 48 kHz, seed 1 renders compare destination RMS after the first second
+with flat EQ at the same volume. Trim reports the gain adjustment independently
+of the equaliser's change to the signal. Four of the eight settings at volume
+0.5 retained unity trim with the more conservative peak estimate.
+
+| Colour | EQ boost (dB) | Volume | Output RMS vs flat (dB) | Trim (dB) |
+| --- | --- | ---: | ---: | ---: |
+| brown | Bass +6 | 0.5 | +3.16 | -1.10 |
+| brown | Bass +12 | 0.5 | +2.88 | -6.44 |
+| brown | Treble +6 | 0.5 | +0.31 | 0.00 |
+| brown | Treble +12 | 0.5 | +1.18 | 0.00 |
+| brown | Bass +6 | 1.0 | -1.19 | -5.45 |
+| brown | Bass +12 | 1.0 | -1.47 | -10.79 |
+| brown | Treble +6 | 1.0 | -1.15 | -1.46 |
+| brown | Treble +12 | 1.0 | -2.25 | -3.43 |
+| white | Bass +6 | 0.5 | +0.11 | 0.00 |
+| white | Bass +12 | 0.5 | +0.44 | 0.00 |
+| white | Treble +6 | 0.5 | +3.95 | -1.39 |
+| white | Treble +12 | 0.5 | +1.97 | -9.03 |
+| white | Bass +6 | 1.0 | +0.11 | 0.00 |
+| white | Bass +12 | 1.0 | -1.03 | -1.47 |
+| white | Treble +6 | 1.0 | -2.07 | -7.42 |
+| white | Treble +12 | 1.0 | -4.05 | -15.05 |
 
 ## Capture useful evidence next time
 

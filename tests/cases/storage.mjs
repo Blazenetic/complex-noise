@@ -101,7 +101,8 @@ export function registerPersistenceCases(test) {
 
     await page.evaluate(() => window.sessionStorage.setItem('allow-volume-write', '1'));
     const repaired = await readVolume();
-    assertEqual(repaired.position, '0.5', 'reload repairs the saved slider position');
+    assert(Math.abs(Number(repaired.position) - 0.5) <= Number.EPSILON,
+      'reload repairs the saved slider position');
     assertEqual(repaired.legacy, '0.125', 'the two keys represent the same gain');
     assertEqual(repaired.writes, 1, 'repair writes only the failed key');
     const saved = await readVolume();

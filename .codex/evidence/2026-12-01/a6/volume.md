@@ -43,7 +43,7 @@ boosted EQ target as the linear API at 0.125. It also verifies that full
 travel engages trim with those boosts and that the transport automation
 events are identical after the slider and EQ changes.
 
-## Local gates
+## Initial local gates
 
 - `npm ci` installed the locked development tools.
 - `node --test --test-name-pattern='volume|trim|headroom' tests/audio-lifecycle.mjs`
@@ -62,3 +62,22 @@ events are identical after the slider and EQ changes.
 The lead owns CI verification and the liaison owns independent review before
 acceptance. Device listening was outside this validation, which used native
 headless browser audio and deterministic graph fixtures.
+
+## Two-version storage follow-up
+
+The review follow-up is based on `e66f890`. A Playwright fixture served that
+pre-A6 build and the candidate under two paths on the same origin. The
+candidate saved through the real range input and the legacy build then
+played from the shared storage.
+
+| Candidate slider | Legacy first-Play engine gain | Legacy listening AudioParam |
+| ---: | ---: | ---: |
+| 0.20 | 0.008000000000000002 | 0.004000000189989805 |
+| 0 (mute) | 0 | 0 |
+
+Chromium and Firefox both produced these values. In each case the older
+tab then wrote 0.6 and the candidate repaired the shared gain to the
+quieter value, preserving it on reload. The committed cases also check
+a quieter legacy write, a matched update from a new tab, invalid values,
+partial saves and idempotent reloads. WebKit's cube root of 0.125 is one
+floating-point step below 0.5, so the test checks its numeric equivalence.

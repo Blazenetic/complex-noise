@@ -10,7 +10,7 @@ The same instrumentation remains legible when the Still Theme changes:
 
 > **Lab aside:** This document is the technical contract for the instrumentation layer. It is allowed a small amount of personality at the edges, but the rules, numbers and constraints stay precise. Baldrick is not permitted to rewrite the pair-scan budget. The spatial grid already publishes its own pair-test counts in the Live view so anyone can verify the ~10× reduction.
 
-The Stats control (card button + mobile launcher) governs one integrated
+The Stats control in the Lab governs one integrated
 instrumentation layer: engineering-drawing callouts on the canvas, a source
 listing that tracks the render loop, and the top-left Live / Math / Code panel.
 It extends the sleep visualisation without introducing another renderer, graph
@@ -43,9 +43,7 @@ glyph edges intact; a halo is blur by definition.
 
 ## Controls
 
-- **Still Field card** — distinctive Stats button (bar-chart icon + label).
-  This is the master switch for the whole layer.
-- **Mobile (≤520 px)** — top-left Stats launcher when the panel is off.
+- **Stats** controls the whole info layer. Open **Show the lab** to reach it.
 - **HUD fold** — chevron in the panel head collapses the body to a compact
   header (session-only; defaults folded on narrow viewports).
 - **Canvas overlays** — a bank of three chips in the Field Lab, one per thing
@@ -58,18 +56,19 @@ glyph edges intact; a halo is blur by definition.
   chevron. The listing is canvas, so this is a hit test rather than a button
   (`handleOverlayPointer()`); the chip stays the keyboard-reachable, persisted
   control and the fold is session-only.
-- **Field Lab** — the disclosure panel under the equaliser, covering node
-  density, link reach, trail persistence, perspective, callout dwell, frame cap
-  and the three overlays. See [the Field Lab section](#field-lab).
+- **Show the lab** opens the Field Lab from below the playback card. The Lab
+  contains Stats, renderer settings and the three overlay chips.
 
-On/off is persisted (`complexNoise_stillFieldNerd`), as is each overlay
-(`complexNoise_stillFieldCallouts`, `…Edges`, `…Code`). Both folds are
-session-only.
+Stats, Callouts and Source default to off. Saved choices are restored from
+`complexNoise_stillFieldNerd`, `complexNoise_stillFieldCallouts`,
+`complexNoise_stillFieldEdges` and `complexNoise_stillFieldCode`. The HUD and
+source listing folds apply for the current session.
 
-On screens up to 520px wide, the Stats panel and its launcher sit in the
-document flow above the controls, so they do not obscure the title or player.
-They float again in immersion mode. The expanded panel's scrollable body also
-fits short landscape screens using the dynamic viewport height.
+On screens up to 520 px, the Stats panel sits above the title in the document
+flow. In immersion the HUD is hidden and its refresh timer stops. The source
+listing is hidden and releases its raster. Callouts and Dimensions continue
+to follow Stats and their chips. Restoring the controls brings back the HUD
+and listing according to the current settings.
 
 On a phone, minimising the interface removes the control-column keep-out and
 gives the field room for its capped set of callouts:
@@ -281,16 +280,13 @@ every other decay here, so the tail is the same length at 30, 45 and 60 fps.
   legible from the margin without reading a number.
 - **Footer** — a stacked bar of the four stage shares and the raw milliseconds.
 
-The listing picks a free corner from four candidates rather than sitting in a
-fixed one — in immersion mode the floating play cluster owns the bottom right,
-and a single fixed position would mean the overlay silently never appeared for
-exactly the people most likely to want it. Whichever corner it takes becomes a
-keep-out for callouts and dimensions; folded, that keep-out shrinks to the
+The listing picks a free corner from four candidates. Its corner becomes a
+keep-out for callouts and dimensions. Folding shrinks that keep-out to the
 header bar.
 
-Toggle it with the **Source** chip in the Field Lab
-(`complexNoise_stillFieldCode`). It follows the Stats toggle too — it is part of
-the info layer.
+The **Source** chip in the Field Lab stores the listing preference in
+`complexNoise_stillFieldCode`. The listing also requires Stats and pauses
+while the interface is minimised.
 
 ## Live view
 
@@ -357,7 +353,8 @@ inside the range, so the absolute scale is never lost, and the caption carries
 the peak in milliseconds. It is sampled on the readout’s own tick, never from
 the render loop.
 
-Health is **nominal**, **loaded** or **strained**. Renderer work leads and the
+Health reads **Measuring**, **Running smoothly**, **Working harder** or
+**Struggling**. Renderer work leads and the
 delivered frame rate only moderates it: a cap is honoured by *waiting*, so the
 rate wobbles a frame either side of it on any machine, and reading that wobble
 as strain while the renderer is using 1% of its budget is the readout disputing
@@ -425,9 +422,9 @@ the four, against the budget the current cap allows.
 | Perspective | 0.3–1.6 | 0.75 | Depth strength; also re-derives the world plane |
 | Callout dwell | 4–26 s | 14 s | Mean seconds per detail mode |
 | Frame rate | 30 / 45 / 60 | 30 | Render cap |
-| Callouts | on / off | on | Node callouts on the canvas |
+| Callouts | on / off | off | Node callouts on the canvas |
 | Dimensions | on / off | on | Edge dimensions on the canvas |
-| Source | on / off | on | The on-canvas source listing |
+| Source | on / off | off | The on-canvas source listing |
 
 The density default deserves a note: the multiplier applies to the *clamped*
 26–44 window, not to the raw viewport area. Applying it to the raw figure would

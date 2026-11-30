@@ -157,8 +157,12 @@ export function registerBootCases(test) {
     assertEqual(booted, 'object', 'app did not boot (window.complexNoiseStill missing)');
   });
 
-  test('defaults: Stats button uses aria-pressed and deep-bone colour is set', async page => {
-    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Stats (Info labels) should default to on');
+  test('fresh profile starts with collapsed Look and Lab and optional overlays off', async page => {
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats should default to off');
+    assert(await page.locator('#nerdHud').isHidden(), 'HUD should be hidden on first run');
+    assert(await page.locator('#labPanel > summary').isVisible(), 'Show the lab should be available immediately');
+    assert(await page.locator('#stillFieldNerdToggle').isHidden(), 'Lab should start closed');
+    assert(await page.locator('#stillFieldToggle').isHidden(), 'Look should start closed');
     assertEqual(await page.getAttribute('#stillFieldTextureToggle', 'aria-checked'), 'true', 'Background texture should default to on');
     assertEqual(await page.getAttribute('.type-btn[data-type="brown"]', 'aria-pressed'), 'true', 'brown should be the default type');
     assertEqual(await page.getAttribute('#stillFieldToggle', 'aria-checked'), 'true', 'Still Field should default to on');
@@ -191,7 +195,8 @@ export function registerBootCases(test) {
   test('headings name the app and its existing control groups', async page => {
     assertEqual(await page.getByRole('heading', { level: 1 }).textContent(), 'Complex Noise',
       'the app title must be the level-one heading');
-    for (const name of ['Still Field', 'Still Equaliser', 'Field Lab']) {
+    await page.click('#lookPanel > summary');
+    for (const name of ['Still Field', 'Still Equaliser', 'Look', 'Show the lab']) {
       assertEqual(await page.getByRole('heading', { level: 2, name, exact: true }).count(), 1,
         `${name} must have a level-two heading`);
     }
@@ -221,6 +226,7 @@ export function registerBootCases(test) {
 export function registerThemeAndStatsCases(test) {
   test('theme toggles to bone and uses deep-bone #E0D6C8', async page => {
     assertEqual(await page.getAttribute('html', 'data-still-theme'), 'dark', 'should start dark');
+    await page.click('#lookPanel > summary');
     await page.click('.theme-seg[data-theme="bone"]');
     await page.waitForTimeout(150);
     assertEqual(await page.getAttribute('html', 'data-still-theme'), 'bone', 'should switch to bone');
@@ -229,22 +235,51 @@ export function registerThemeAndStatsCases(test) {
     assertEqual(await storage(page, 'complexNoise_stillTheme'), 'bone', 'theme should persist');
   });
 
-  test('Stats card button toggles and persists', async page => {
+  test('saved Stats and overlay choices survive reload', async page => {
+    await page.click('#labPanel > summary');
     await page.click('#stillFieldNerdToggle');
-    await page.waitForTimeout(100);
-    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats button should read unpressed');
-    assertEqual(await storage(page, 'complexNoise_stillFieldNerd'), 'false', 'nerd preference should persist');
-    await page.reload({ waitUntil: 'load' });
-    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats should restore as off');
+    await page.click('#fieldCalloutToggle');
+    await page.click('#fieldCodeToggle');
+    await page.reload();
+    assert(await page.locator('#nerdHud').isVisible(), 'saved Stats should reopen the HUD');
+    assert(await page.locator('#stillFieldNerdToggle').isHidden(), 'Lab should stay collapsed on reload');
+    await page.click('#labPanel > summary');
+    for (const id of ['stillFieldNerdToggle', 'fieldCalloutToggle', 'fieldCodeToggle']) {
+      assertEqual(await page.getAttribute('#' + id, 'aria-pressed'), 'true', `${id} should restore as on`);
+    }
     await page.click('#stillFieldNerdToggle');
-    await page.waitForTimeout(100);
-    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Stats should be back on');
+    await page.reload();
+    assert(await page.locator('#nerdHud').isHidden(), 'explicitly disabled Stats should stay off');
+    assertEqual(await storage(page, 'complexNoise_stillFieldNerd'), 'false', 'Stats off should persist');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'Stats should preserve Callouts');
+    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'true', 'Stats should preserve Source');
   });
+
+  test('the safety note stays dismissed on reload', async page => {
+    const note = page.locator('#safetyNote');
+    assert(await note.isVisible(), 'fresh profile should show the safety note');
+    await page.getByRole('button', { name: 'Dismiss safety note' }).click();
+    assert(await note.isHidden(), 'dismissing should hide the note immediately');
+    await page.reload();
+    assert(await note.isHidden(), 'dismissing should survive reload');
+  });
+
+  test('sleep timer presets and the duration slider stay in sync', async page => {
+    const oneHour = page.locator('[data-timer-hours="1"]');
+    await oneHour.click();
+    assertEqual(await page.inputValue('#timer'), '1', 'preset should update the duration');
+    assertEqual(await oneHour.getAttribute('aria-pressed'), 'true', 'selected preset should read pressed');
+    await page.locator('#timer').press('ArrowRight');
+    assertEqual(await page.inputValue('#timer'), '1.5', 'slider should still offer intermediate durations');
+    assertEqual(await oneHour.getAttribute('aria-pressed'), 'false', 'intermediate duration should clear the preset');
+  });
+
 }
 
 /** Register the mobile browser cases. */
 export function registerMobileCases(test) {
   test('mobile Stats stays above controls and fits short screens', async page => {
+    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldNerd(true));
     for (const width of [320, 390, 520]) {
       await page.setViewportSize({ width, height: 640 });
       const layout = await page.evaluate(() => {
@@ -261,26 +296,9 @@ export function registerMobileCases(test) {
     assert(panel.y + panel.height <= 390, 'expanded Stats must fit a short landscape viewport');
   });
 
-  test('mobile Stats launcher uses flow while immersion keeps it floating', async page => {
-    await page.click('#stillFieldNerdToggle');
-    const launcher = page.locator('.nerd-mobile-toggle');
-    assert(await launcher.isVisible(), 'Stats launcher should remain available');
-    const clear = await page.evaluate(() =>
-      document.querySelector('.nerd-mobile-toggle').getBoundingClientRect().bottom
-        <= document.querySelector('header').getBoundingClientRect().top);
-    assert(clear, 'Stats launcher must not cover the header');
-    await page.click('#uiChromeMinimise');
-    assertEqual(await launcher.evaluate(el => getComputedStyle(el).position), 'fixed',
-      'immersion keeps the Stats launcher within reach');
-    await launcher.click();
-    assert(await page.locator('#nerdHud').isVisible(), 'Stats should reopen in immersion');
-    await page.keyboard.press('Escape');
-    assertEqual(await page.locator('#nerdHud').evaluate(el => getComputedStyle(el).position), 'relative',
-      'restoring controls puts Stats back into the flow');
-  });
-
   test('mobile document scroll remeasures the Still Field keep-outs', async page => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#lookPanel > summary');
     const initialTop = await page.locator('main').evaluate(async el => {
       // Drain the resize measurement before observing the next measurement.
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -304,14 +322,14 @@ export function registerMobileCases(test) {
   });
 
   test('mobile immersion locks document scroll and restores the reading position', async page => {
+    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldNerd(true));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.click('#nerdFoldBtn');
     const readingPosition = () => page.evaluate(() => {
       const footer = document.querySelector('footer').getBoundingClientRect();
       return { y: window.scrollY, width: document.documentElement.clientWidth, footer: footer.bottom };
     });
-    // Enter from the bottom, where taking expanded Stats out of the flow
-    // would otherwise clamp the document's scroll offset.
+    // Enter from the bottom to catch a scroll clamp if Stats leaves the flow.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const before = await readingPosition();
     assert(before.y > 0, 'the document must be scrolled');
@@ -322,15 +340,10 @@ export function registerMobileCases(test) {
     assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeToggle',
       'immersion must focus Show controls without scrolling to it');
     assertEqual(await page.locator('main').evaluate(el => getComputedStyle(el).visibility), 'hidden',
-      'controls must hide before floating Stats shifts their position');
+      'controls must hide immediately on mobile');
     await page.mouse.move(380, 700);
     await page.mouse.wheel(0, -400);
-    const view = page.locator('#nerdViewLive');
-    const box = await view.boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 180);
-    await until(page, () => document.getElementById('nerdViewLive').scrollTop > 0, 3000,
-      'expanded Stats must still scroll internally in immersion');
+    assert(await page.locator('#nerdHud').isHidden(), 'Stats must be hidden in immersion');
     const hidden = await readingPosition();
     assertEqual(hidden.y, before.y, 'immersion must keep the document scroll offset');
     assertEqual(hidden.width, before.width, 'scroll locking must preserve the layout width');

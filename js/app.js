@@ -23,12 +23,13 @@
  * on "pause" after a timer fires.
  */
 
-import { PLAY_ICON, PAUSE_ICON, DEFAULTS } from './constants.js';
+import { PLAY_ICON, PAUSE_ICON, DEFAULTS, STORAGE_KEYS } from './constants.js';
 import * as audio from './audio.js';
 import * as stillField from './still-field.js';
 import * as theme from './theme.js';
 import * as uiChrome from './ui-chrome.js';
 import * as hud from './hud.js';
+import { readBool, write } from './storage.js';
 
 /** Compact play/pause icons for the minimised chrome (slightly smaller). */
 const MINI_PLAY_ICON = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
@@ -51,6 +52,9 @@ const els = {
   volume: document.getElementById('volume'),
   timer: document.getElementById('timer'),
   timerValue: document.getElementById('timerValue'),
+  timerPresets: document.querySelectorAll('[data-timer-hours]'),
+  safetyNote: document.getElementById('safetyNote'),
+  safetyDismiss: document.getElementById('safetyDismiss'),
   status: document.getElementById('status'),
   minimisedStatus: document.getElementById('minimisedStatus'),
   typeButtons: Array.from(document.querySelectorAll('.type-btn')),
@@ -65,7 +69,6 @@ const els = {
   fieldCanvas: document.getElementById('stillField'),
   fieldInfoCanvas: document.getElementById('stillFieldInfo'),
   // Field Lab — renderer parameters exposed under the equaliser
-  labPanel: document.getElementById('labPanel'),
   fieldDensity: document.getElementById('fieldDensity'),
   fieldDensityValue: document.getElementById('fieldDensityValue'),
   fieldReach: document.getElementById('fieldReach'),
@@ -91,10 +94,9 @@ const els = {
   fieldNerdToggle: document.getElementById('stillFieldNerdToggle'),
   fieldTextureToggle: document.getElementById('stillFieldTextureToggle'),
   stillTextureEl: document.querySelector('.still-texture'),
-  // Info layer readout + fold + mobile launcher
+  // Info layer readout and fold
   nerdHud: document.getElementById('nerdHud'),
   nerdFoldBtn: document.getElementById('nerdFoldBtn'),
-  nerdMobileToggle: document.getElementById('nerdMobileToggle'),
   nerdTabs: Array.from(document.querySelectorAll('[data-nerd-view]')),
   nerdViews: Array.from(document.querySelectorAll('.nerd-hud-view')),
   nerdHealth: document.getElementById('nerdHealth'),
@@ -213,6 +215,9 @@ function updateTimerDisplay(hours) {
   if (els.timerValue) {
     els.timerValue.textContent = formatTimerHours(h);
   }
+  els.timerPresets.forEach(button => {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.timerHours) === h));
+  });
 }
 
 // ----------------------------------------------------------
@@ -369,7 +374,7 @@ function updateNerdHud() {
   // before the early return.
   const health = hud.healthLevel(stats, budgetMs);
   if (els.nerdHud) els.nerdHud.dataset.health = health;
-  setText(els.nerdHealth, health);
+  setText(els.nerdHealth, hud.HEALTH_LABELS[health]);
 
   // Folded, the body is display:none. Painting into it is pure cost.
   if (nerdIsFolded) return;
@@ -455,11 +460,7 @@ function syncNerdHud(state) {
     els.nerdFoldBtn.title = state.nerdFolded ? 'Expand' : 'Fold';
   }
 
-  if (els.nerdMobileToggle) {
-    els.nerdMobileToggle.setAttribute('aria-pressed', state.nerd ? 'true' : 'false');
-  }
-
-  const shouldRun = on && document.visibilityState !== 'hidden';
+  const shouldRun = on && !uiChrome.isHidden() && document.visibilityState !== 'hidden';
   if (shouldRun && nerdHudTimerId === null) {
     updateNerdHud();
     nerdHudTimerId = setInterval(updateNerdHud, NERD_HUD_INTERVAL_MS);
@@ -494,14 +495,12 @@ function scheduleKeepOutMeasure() {
 function measureKeepOuts() {
   const rects = [];
 
-  // The readout floats above everything, so it is in the way in both layouts.
-  if (els.nerdHud && !els.nerdHud.hidden) rects.push(els.nerdHud.getBoundingClientRect());
-
   if (uiChrome.isHidden()) {
     // Immersion mode: the full interface is gone and the field is open. Only
     // the floating cluster is left to avoid.
     if (els.minimisedChrome) rects.push(els.minimisedChrome.getBoundingClientRect());
   } else {
+    if (els.nerdHud && !els.nerdHud.hidden) rects.push(els.nerdHud.getBoundingClientRect());
     if (els.header) rects.push(els.header.getBoundingClientRect());
     if (els.main) rects.push(els.main.getBoundingClientRect());
     if (els.footer) rects.push(els.footer.getBoundingClientRect());
@@ -726,9 +725,9 @@ function renderChrome(state) {
     els.chromeToggle?.focus({ preventScroll: true });
   }
 
-  // Minimising frees most of the screen; restoring takes it back. Either way
-  // the label keep-out has just changed shape.
-  scheduleKeepOutMeasure();
+  if (els.nerdHud) els.nerdHud.inert = hidden;
+  stillField.setCodeSuppressed(hidden);
+  syncNerdHud(stillField.getState());
 
   // After restore, move focus to the minimise button so keyboard users
   // are not stranded on the now-inert floating control (or the body).
@@ -797,11 +796,15 @@ function bindEvents() {
 
   els.volume.addEventListener('input', e => audio.setVolume(parseFloat(e.target.value)));
 
-  // Sleep timer is now a continuous range (0–10 h, 0.5 steps)
-  els.timer.addEventListener('input', e => {
-    const hours = parseFloat(e.target.value) || 0;
-    updateTimerDisplay(hours);
-    audio.setTimerHours(hours);
+  els.timer.addEventListener('input', e => audio.setTimerHours(Number(e.target.value)));
+  els.timerPresets.forEach(button => {
+    button.addEventListener('click', () => audio.setTimerHours(Number(button.dataset.timerHours)));
+  });
+
+  els.safetyDismiss.addEventListener('click', () => {
+    write(STORAGE_KEYS.safetyNoteDismissed, true);
+    renderSafetyNote();
+    els.chromeMinimise.focus({ preventScroll: true });
   });
 
   els.eqLow.addEventListener('input', e => audio.setStillEqLow(parseFloat(e.target.value)));
@@ -827,13 +830,6 @@ function bindEvents() {
   // Fold control on the HUD itself
   if (els.nerdFoldBtn) {
     els.nerdFoldBtn.addEventListener('click', () => stillField.toggleNerdFolded());
-  }
-
-  // Mobile top-left Stats launcher
-  if (els.nerdMobileToggle) {
-    els.nerdMobileToggle.addEventListener('click', () => {
-      stillField.setStillFieldNerd(!stillField.getStillFieldNerd());
-    });
   }
 
   els.nerdTabs.forEach((tab, index) => {
@@ -962,10 +958,9 @@ function bindEvents() {
   window.addEventListener('orientationchange', scheduleKeepOutMeasure);
   window.addEventListener('scroll', scheduleKeepOutMeasure, { passive: true });
 
-  // Opening or closing either disclosure panel resizes the control column.
-  const stillPanel = document.getElementById('stillPanel');
-  if (stillPanel) stillPanel.addEventListener('toggle', scheduleKeepOutMeasure);
-  if (els.labPanel) els.labPanel.addEventListener('toggle', scheduleKeepOutMeasure);
+  els.main.querySelectorAll('details').forEach(panel => {
+    panel.addEventListener('toggle', scheduleKeepOutMeasure);
+  });
 
   // Never leave the readout's timer running against a locked screen.
   document.addEventListener('visibilitychange', () => syncNerdHud(stillField.getState()));
@@ -974,11 +969,17 @@ function bindEvents() {
 // ----------------------------------------------------------
 // Boot
 // ----------------------------------------------------------
+function renderSafetyNote() {
+  els.safetyNote.hidden = readBool(STORAGE_KEYS.safetyNoteDismissed, false);
+  scheduleKeepOutMeasure();
+}
+
 function boot() {
   // Apply the persisted theme before anything measures colours.
   theme.applyStillTheme(theme.getStillTheme());
 
   restoreControlValues();
+  renderSafetyNote();
   bindEvents();
 
   refreshSparkColors();

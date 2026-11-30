@@ -36,7 +36,7 @@ export const DEFAULTS = {
   stillFieldEnabled: true,
   stillFieldIntensity: 0.7,
   stillFieldSpeed: 2.0,
-  stillFieldNerd: true,
+  stillFieldNerd: false,
   stillFieldTexture: true,
   stillGlassTransparent: false,
   uiChromeHidden: false,
@@ -49,10 +49,9 @@ export const DEFAULTS = {
   stillFieldDepth: 0.75,
   stillFieldDwell: 14,
   stillFieldFps: 30,
-  stillFieldCode: true,
-  // The three on-canvas overlays, each independently switchable. All on, so a
-  // first-run session looks exactly as it did when they were one setting.
-  stillFieldCallouts: true,
+  // Independent canvas overlays. Stats is their master switch.
+  stillFieldCode: false,
+  stillFieldCallouts: false,
   stillFieldEdges: true,
 };
 
@@ -113,6 +112,7 @@ export const STORAGE_KEYS = {
   stillFieldIntensity: 'complexNoise_stillFieldIntensity',
   stillFieldSpeed: 'complexNoise_stillFieldSpeed',
   stillFieldNerd: 'complexNoise_stillFieldNerd',
+  safetyNoteDismissed: 'complexNoise_safetyNoteDismissed',
   stillFieldTexture: 'complexNoise_stillFieldTexture',
   stillFieldDensity: 'complexNoise_stillFieldDensity',
   stillFieldReach: 'complexNoise_stillFieldReach',

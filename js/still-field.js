@@ -58,7 +58,7 @@ import { energy, publishEnergy } from './still-field/energy.js';
 import { refreshThemeColors } from './still-field/palette.js';
 import { resetNodeCallout } from './still-field/callouts.js';
 import { resetEdgeSlots } from './still-field/edge-labels.js';
-import { hitsCodeHeader } from './still-field/code-ticker.js';
+import { forgetCodeTicker, hitsCodeHeader } from './still-field/code-ticker.js';
 import { telemetry, resetInstrumentation } from './still-field/telemetry.js';
 import { startLoop, stopLoop, handleVisibilityChange } from './still-field/loop.js';
 
@@ -311,6 +311,12 @@ export function setStillFieldFps(v) {
 export function setStillFieldCode(on) {
   prefs.setCode(on);
   emit();
+}
+
+/** Temporarily hide the listing and release its raster during immersion. */
+export function setCodeSuppressed(suppressed) {
+  prefs.setCodeSuppressed(suppressed);
+  if (suppressed) forgetCodeTicker();
 }
 
 /**

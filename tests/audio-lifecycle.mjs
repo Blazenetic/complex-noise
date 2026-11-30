@@ -243,6 +243,47 @@ test('an expired deadline prevents a deferred closed-context retry from starting
   }
 });
 
+for (const fault of ['createGain', 'resume', 'initial ramp']) {
+  test(`a failed closed-context retry (${fault}) cannot block a later Play`, async () => {
+    const audio = await freshAudio();
+    audio.setTimerHours(1);
+    const now = Date.now;
+    let time = now();
+    Date.now = () => time;
+    try {
+      await audio.play();
+      await instance.close();
+      nextContextFault = fault;
+      await assert.rejects(audio.play(), { message: fault });
+      assert.equal(audio.getIsPlaying(), false);
+
+      time += 2 * 60 * 60 * 1000;
+      await audio.play();
+      assert.equal(audio.getIsPlaying(), true, 'the first later Play must start a new session');
+      assert.equal(audio.getTimerRemainingMs(), 60 * 60 * 1000, 'the new timer starts at Play');
+    } finally {
+      Date.now = now;
+      audio.stop(false);
+    }
+  });
+}
+
+test('live volume clamps finite input and defaults for unusable input', async () => {
+  const audio = await freshAudio();
+  await audio.play();
+  try {
+    for (const [input, expected] of [
+      [-0.01, 0], [1.01, 1], [0, 0], [0.1, 0.1], [NaN, 0.22], [Infinity, 0.22], ['0.9', 0.22],
+    ]) {
+      audio.setVolume(input);
+      assert.equal(audio.getCurrentVolume(), expected, `volume for ${String(input)}`);
+      assert.equal(instance.ramps.at(-1), expected, 'the gain must follow the clamped volume');
+    }
+  } finally {
+    audio.stop(false);
+  }
+});
+
 test('stop cancels an unresolved first play without creating a source', async () => {
   const audio = await freshAudio();
   deferResume = true;

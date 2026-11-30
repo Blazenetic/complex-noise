@@ -36,14 +36,16 @@ connected and the state listener is registered. Setup failure disconnects
 partial nodes and closes the context. A rejected resume keeps the complete
 graph available for the next play. Retrying a closed graph during an active
 session keeps the original sleep deadline. If that deadline passes while the
-replacement starts, playback stays stopped. If initial source or fade setup
-fails, the engine disposes the source and offers a retry.
+replacement starts, playback stays stopped. If the attempt fails, its deadline
+is cleared so the next Play starts a new session. If initial source or fade
+setup fails, the engine also disposes the source.
 
 Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
 Missing or non-finite values use the off setting. The engine keeps the absolute
 deadline and caps each scheduled delay at the browser's signed 32-bit limit,
-including after a backward clock adjustment. Volume values outside 0–1 use
-the soft default of 0.22. Valid saved levels, including zero, are restored.
+including after a backward clock adjustment. Invalid saved volume uses the
+soft default of 0.22. Valid saved levels, including zero, are restored. Live
+volume changes clamp finite values to 0–1 and use 0.22 for unusable input.
 
 ## Evidence and limits
 

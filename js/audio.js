@@ -388,7 +388,10 @@ export async function play() {
   try {
     await ensureAudio();
   } catch (err) {
-    if (request === playRequest) setStatus('Audio unavailable on this device');
+    if (request === playRequest) {
+      clearTimer();
+      setStatus('Audio unavailable on this device');
+    }
     throw err;
   }
 
@@ -405,6 +408,7 @@ export async function play() {
     disposeSource(sourceNode);
     sourceNode = null;
     sourceType = null;
+    clearTimer();
     recordPlaybackEvent('source-start-failed');
     setStatus('Could not start audio · press play to retry');
     throw err;
@@ -542,7 +546,7 @@ function normaliseVolume(value) {
  * @param {number} v 0–1
  */
 export function setVolume(v) {
-  currentVolume = normaliseVolume(v);
+  currentVolume = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
   writeThrottled(STORAGE_KEYS.volume, currentVolume);
   if (isPlaying && gainNode) {
     const now = audioCtx.currentTime;

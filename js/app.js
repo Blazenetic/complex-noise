@@ -770,14 +770,19 @@ function bindSwitch(el, toggle) {
   });
 }
 
+// AudioContext.resume() can be pending while isPlaying is still false.
+let playbackStarts = 0;
+
 /** Shared play / pause action used by both the main and minimised buttons. */
 function togglePlayback() {
   if (audio.getIsPlaying()) {
     audio.stop(true);
   } else {
+    playbackStarts += 1;
     audio.play()
       .then(() => stillField.startStillFieldLoop())
-      .catch(err => console.error('[complex-noise] playback failed', err));
+      .catch(err => console.error('[complex-noise] playback failed', err))
+      .finally(() => { playbackStarts -= 1; });
   }
 }
 
@@ -1022,5 +1027,57 @@ function boot() {
   };
 }
 
+function renderOfflineUpdate(button, ready, playing) {
+  button.hidden = !ready;
+  button.disabled = playing;
+  button.textContent = playing ? 'Update ready · Pause to reload' : 'Update ready · Reload';
+}
+
+async function setupOffline() {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (location.protocol !== 'https:' && !(location.protocol === 'http:' && local)) return;
+
+  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
+    // A denied persistence request leaves ordinary best-effort caching available.
+    navigator.storage?.persist?.().catch(() => {});
+  }
+
+  const workers = navigator.serviceWorker;
+  if (!workers) return;
+  const registration = await workers.register('./sw.js');
+  const button = document.getElementById('offlineUpdate');
+  let acceptedWorker;
+  let reloadReady = false;
+  const render = () => renderOfflineUpdate(button,
+    reloadReady || Boolean(workers.controller && registration.waiting), audio.getIsPlaying());
+
+  button.addEventListener('click', () => {
+    if (audio.getIsPlaying() || playbackStarts) return;
+    if (reloadReady) {
+      location.reload();
+    } else if (workers.controller && registration.waiting) {
+      acceptedWorker = registration.waiting;
+      acceptedWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+  });
+
+  workers.addEventListener('controllerchange', () => {
+    reloadReady = Boolean(acceptedWorker && workers.controller === acceptedWorker);
+    acceptedWorker = undefined;
+    if (reloadReady && !audio.getIsPlaying() && !playbackStarts) location.reload();
+    render();
+  });
+
+  // Cover an install already in flight when register() resolves.
+  const watchInstall = () => registration.installing?.addEventListener('statechange', render);
+  registration.addEventListener('updatefound', watchInstall);
+  watchInstall();
+  audio.subscribe(render);
+}
+
 // Module scripts are deferred, so the DOM is already parsed here.
-if (location.protocol !== 'file:') boot();
+if (location.protocol !== 'file:') {
+  boot();
+  // Offline support is optional, including when storage or registration is blocked.
+  setupOffline().catch(() => {});
+}

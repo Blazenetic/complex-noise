@@ -122,6 +122,15 @@ deliberately, update the test in the same commit and say so.
   160 ms colour-switch dip, for instance — must dispatch its clicks inside one
   `page.evaluate`, or it is really asserting that the harness is fast today.
 
+## Offline releases
+
+Bump `VERSION` in `sw.js` whenever `sw.js` or any shipped HTML, manifest,
+CSS, JS or icon changes. Update the precache list when shipped paths change.
+Keep the worker at the app root and copy it unchanged into the Pages artifact.
+The boot suite compares the installed cache against the shipped file inventory.
+A new worker waits for the Reload control or for all tabs using the old worker
+to close.
+
 ## CI
 
 `.github/workflows/ci.yml` runs lint, the test suite and the Pages packaging

@@ -220,6 +220,137 @@ export function registerBootCases(test) {
       assertEqual(await page.getAttribute(selector, 'aria-label'), 'Play noise', 'pausing must restore Play');
     }
   });
+
+  test('offline cache exactly covers the shipped files and boots and plays without a network', async page => {
+    const expected = ['index.html', 'manifest.json'];
+    for (const dir of ['css', 'js', 'icons']) {
+      for (const entry of await readdir(new URL(`../../${dir}/`, import.meta.url), {
+        recursive: true, withFileTypes: true,
+      })) {
+        if (entry.isFile()) {
+          const root = fileURLToPath(new URL('../../', import.meta.url));
+          expected.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+        }
+      }
+    }
+    await page.evaluate(() => {
+      navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
+    });
+    await until(page, () => window.offlineWorkerReady, 5000, 'offline worker must activate');
+    const cached = await page.evaluate(async () => {
+      const names = await window.caches.keys();
+      const keys = await (await window.caches.open(names[0])).keys();
+      return keys.map(key => new URL(key.url).pathname.slice(1)).sort();
+    });
+    assertEqual(cached.join('\n'), expected.sort().join('\n'), 'installed precache inventory');
+
+    await page.context().setOffline(true);
+    await page.goto(new URL('./?offline=1', page.url()).href);
+    assertEqual(await page.locator('#status').textContent(), 'Ready', 'offline boot status');
+    assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'offline page is controlled');
+    await page.click('#playBtn', { force: true });
+    await until(page, () => window.complexNoiseStill.getIsPlaying()
+      && window.complexNoiseStill.getAudioContext().state === 'running', 5000,
+    'offline app must start audio');
+  });
+
+  test('offline update keeps releases coherent on a Pages subpath and reloads only the accepting tab', async page => {
+    const { createServer } = await import('node:http');
+    const { Buffer } = await import('node:buffer');
+    const origin = new URL(page.url()).origin;
+    const path = '/complex-noise/';
+    let release = 1;
+    const server = createServer(async (request, response) => {
+      const url = new URL(request.url, origin);
+      if (!url.pathname.startsWith(path)) {
+        response.end('Sibling Pages app');
+        return;
+      }
+      const file = url.pathname.slice(path.length) || 'index.html';
+      const upstream = await globalThis.fetch(new URL(file, origin));
+      response.writeHead(upstream.status, {
+        'Content-Type': upstream.headers.get('Content-Type'),
+        'Cache-Control': 'no-store',
+      });
+      let body = Buffer.from(await upstream.arrayBuffer());
+      // Different shell and module bytes model a deployment while v1 controls.
+      if (file === 'index.html') body = body.toString().replace('</body>', `<p id="fixtureRelease">${release}</p></body>`);
+      if (file === 'js/constants.js') body = body.toString() + `\n// fixture release ${release}\n`;
+      if (file === 'sw.js' && release === 2) {
+        body = body.toString().replace(/^const VERSION = '[^']+';/m, "const VERSION = 'fixture-2';");
+      }
+      response.end(body);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const context = page.context();
+    const second = await context.newPage();
+    try {
+      const appUrl = `http://127.0.0.1:${server.address().port}${path}`;
+      await page.addInitScript(() => {
+        window.cspViolations = [];
+        document.addEventListener('securitypolicyviolation', event => {
+          window.cspViolations.push(event.effectiveDirective);
+        });
+      });
+      await page.goto(appUrl);
+      await page.evaluate(() => {
+        navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
+      });
+      await until(page, () => window.offlineWorkerReady, 5000, 'subpath worker must activate');
+      const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+      assertEqual(scope, appUrl, 'worker scope is relative to the app');
+      await page.reload();
+      await second.goto(appUrl);
+      await page.evaluate(async () => {
+        await window.caches.open('sibling-pages-cache');
+        await window.caches.open(`complex-noise:${location.origin}/other/:assets:1`);
+      });
+
+      await page.click('#playBtn', { force: true });
+      await until(page, () => window.complexNoiseStill.getIsPlaying(), 5000, 'play before installing update');
+      release = 2;
+      await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+      const update = page.locator('#offlineUpdate');
+      await update.waitFor({ state: 'visible' });
+      assertEqual(await update.textContent(), 'Update ready · Pause to reload', 'playing update label');
+      assert(await update.isDisabled(), 'updates cannot interrupt playback');
+      assert(await page.evaluate(() => window.complexNoiseStill.getIsPlaying()), 'update leaves playback running');
+
+      await second.reload();
+      assertEqual(await second.locator('#fixtureRelease').textContent(), '1', 'waiting update pins the old shell');
+      const module = await second.evaluate(async () => (await window.fetch('./js/constants.js')).text());
+      assert(module.endsWith('// fixture release 1\n'), 'old shell uses the old module graph');
+      await second.locator('#offlineUpdate').waitFor({ state: 'visible' });
+      await second.evaluate(() => { window.keptDocument = true; });
+      const controllerChanged = second.evaluate(() => new Promise(resolve => {
+        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true });
+      }));
+
+      await page.click('#playBtn', { force: true });
+      assertEqual(await update.textContent(), 'Update ready · Reload', 'pausing only enables consent');
+      assertEqual(await page.locator('#fixtureRelease').textContent(), '1', 'pausing does not reload');
+      await Promise.all([page.waitForNavigation(), update.click()]);
+      assertEqual(await page.locator('#fixtureRelease').textContent(), '2', 'accepting tab reloads to the new shell');
+      assertEqual(await page.locator('#status').textContent(), 'Ready', 'updated app boots');
+      assert(await controllerChanged, 'the other tab observes activation');
+      assert(await second.evaluate(() => window.keptDocument), 'another tab accepting does not reload this tab');
+
+      const names = await page.evaluate(() => window.caches.keys());
+      assertEqual(names.sort().join('\n'), [
+        `complex-noise:${appUrl}:assets:fixture-2`,
+        `complex-noise:${new URL(appUrl).origin}/other/:assets:1`,
+        'sibling-pages-cache',
+      ].sort().join('\n'), 'activation removes only the previous app cache');
+      assertEqual(await page.evaluate(() => window.cspViolations.join(',')), '', 'CSP violations after update');
+
+      await second.goto(new URL('/other/', appUrl).href);
+      assertEqual(await second.locator('body').textContent(), 'Sibling Pages app', 'sibling navigation passes through');
+      assertEqual(await second.evaluate(() => navigator.serviceWorker.controller), null, 'sibling app is uncontrolled');
+    } finally {
+      await second.close();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 }
 
 /** Register the theme and stats browser cases. */

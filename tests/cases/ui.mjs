@@ -578,7 +578,7 @@ export function registerThemeAndStatsCases(test) {
     await copy.click();
     await until(page, () => document.getElementById('diagnosticsFeedback').textContent === 'Report copied again',
       3000, 'the second copy publishes new feedback');
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
     assertEqual(await feedback.textContent(), '', 'a new record clears copy feedback');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     await copy.click();
@@ -603,7 +603,7 @@ export function registerThemeAndStatsCases(test) {
 
   test('diagnostics reports memory-only retention when storage is blocked', async page => {
     await page.addInitScript(() => {
-      Storage.prototype.setItem = () => { throw new DOMException('blocked', 'SecurityError'); };
+      Storage.prototype.setItem = () => { throw new window.DOMException('blocked', 'SecurityError'); };
     });
     await page.reload({ waitUntil: 'load' });
     await until(page, () => window.complexNoiseStill, 12000, 'app initialises without storage');

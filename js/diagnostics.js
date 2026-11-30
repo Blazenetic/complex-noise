@@ -314,7 +314,7 @@ export function initDiagnostics(audio) {
 
   function clear() {
     // The token is authoritative even if an older tab writes its former log.
-    reset(crypto.getRandomValues(new Uint32Array(4)).join('-'));
+    reset(globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-'));
     write(diagnosticsReset, generation);
     for (const ring of rings) persist(ring);
     emit();

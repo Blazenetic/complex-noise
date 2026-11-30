@@ -90,7 +90,7 @@ All of it is synthesised on the device. No samples. No loops that click. No netw
 
 ### Transport & comfort
 - Volume with smooth ramps. Soft default of 0.22 so the first press does not wake the neighbours.
-- Continuous sleep-timer slider (0–10 h, 0.5 h steps) with a gentle fade-out. Not a select box. A real slider. Because someone once said “select boxes are fine for sleep timers” and we refused to live in that world. Absolute wall-clock deadline so a suspended phone cannot overshoot by hours.
+- Sleep timer with 15-minute steps, presets and a local stop time. The active timer shows when playback will end and can be extended by 15 minutes. The fade defaults to 60 seconds, with a choice from 10 seconds to 5 minutes. Playback stops at the absolute deadline, including when a suspended page wakes after it.
 - Settings remembered in localStorage (with full Private Browsing throw guards, because Safari likes to punish the optimistic). Continuous controls are throttled so a slider drag does not hit the disk sixty times a second.
 - Wake Lock support so the screen does not fall asleep while the noise is working — and the lock is released if playback has already stopped by the time the browser grants it.
 - Colour switches are cancellable and coalesced: rapid clicks produce one buffer; pause → play cancels stale work so nothing tears down the newly resumed source at 3 a.m.

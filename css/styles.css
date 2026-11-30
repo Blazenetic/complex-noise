@@ -885,6 +885,7 @@ main {
 }
 
 .timer-presets button,
+.timer-action,
 .safety-note button {
   min-height: 44px;
   border: 1px solid var(--border);
@@ -901,8 +902,68 @@ main {
   border-color: var(--purple);
 }
 
-.safety-note {
+.timer-countdown:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
+  gap: 10px;
+}
+
+.timer-countdown p,
+.timer-option {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.timer-action {
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.timer-options.still-panel {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.timer-clock-form,
+.timer-fade-option {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.timer-option {
+  min-width: 0;
+}
+
+.timer-option input {
+  display: block;
+  min-height: 44px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.timer-fade-option {
+  align-items: center;
+}
+
+.timer-fade-option input {
+  flex: 0 0 5ch;
+  width: 8ch;
+  margin-top: 0;
+}
+
+.safety-note {
+  padding: 14px 16px;
   color: var(--text-secondary);
   font-size: 0.82rem;
   line-height: 1.5;
@@ -1308,6 +1369,11 @@ input[type="range"]:disabled {
 
 .still-panel > summary h2 {
   font: inherit;
+}
+
+.still-lab:not([open]) .lab-title-open,
+.still-lab[open] .lab-title-closed {
+  display: none;
 }
 
 .still-panel > summary::-webkit-details-marker {

@@ -298,7 +298,7 @@ export function registerPlaybackCases(test) {
     });
     await until(page, () => {
       const { status, type } = window.complexNoiseStill.getAudioState();
-      return status.includes('timer 1h') && type === 'white';
+      return status === 'Playing · sleep timer on' && type === 'white';
     }, 3000, 'timer remains visible');
     // Wait for the actual replacement, not just the immediate selection.
     await until(page, () => window.__timerTestAudio.getPlaybackDiagnostics().events
@@ -314,7 +314,7 @@ export function registerPlaybackCases(test) {
         mini: document.getElementById('minimisedStatus').textContent };
     });
     assert(Math.abs(after.deadline - deadline) < 20, 'colour switch must preserve the deadline');
-    assert(/timer 1h/.test(after.status), 'completed switch must retain timer status');
+    assert(/sleep timer on/.test(after.status), 'completed switch must retain timer status');
     assertEqual(after.primary, 'White noise playing', 'primary status reflects disabled timer');
     assertEqual(after.mini, after.primary, 'mini status follows the same snapshot');
   });
@@ -634,7 +634,7 @@ export function registerWakeLockAndTimerCases(test) {
 
   test('sleep timer restore and setter enforce the slider range and scheduler limit', async page => {
     for (const [stored, expected] of [
-      ['1e300', 10], ['700', 10], ['596.6', 10], ['Infinity', 0], ['-2', 0], ['1.26', 1.5], ['10', 10],
+      ['1e300', 10], ['700', 10], ['596.6', 10], ['Infinity', 0], ['-2', 0], ['1.26', 1.25], ['10', 10],
     ]) {
       await page.evaluate(value => localStorage.setItem('complexNoise_timer', value), stored);
       await page.reload({ waitUntil: 'load' });
@@ -651,7 +651,7 @@ export function registerWakeLockAndTimerCases(test) {
       window.__timerDelays = [];
       const set = window.setTimeout;
       window.setTimeout = (fn, ms, ...args) => {
-        if (ms >= 1e6) window.__timerDelays.push(ms);
+        if (ms >= 30_000) window.__timerDelays.push(ms);
         return set(fn, ms, ...args);
       };
     });
@@ -682,11 +682,106 @@ export function registerWakeLockAndTimerCases(test) {
     assertEqual(values.disabled.remaining, 0, 'non-finite input clears the deadline');
     assertEqual(values.disabled.slider, '0', 'timer slider shows off');
     assertEqual(values.storedOff, '0', 'non-finite input persists the off value');
-    assertEqual(values.hours, 1.5, 'setter rounds to the nearest half-hour');
-    assertEqual(values.storedRounded, '1.5', 'rounded value is persisted');
-    assertEqual(values.initialDelay, 36000000, 'ten hours arms a 36 million ms timeout');
-    assertEqual(values.delays.join(','), '2147483647,5400000',
+    assertEqual(values.hours, 1.25, 'setter rounds to the nearest quarter-hour');
+    assertEqual(values.storedRounded, '1.25', 'rounded value is persisted');
+    assertEqual(values.initialDelay, 30_000, 'ten hours arms a 30 second countdown update');
+    assertEqual(values.delays.join(','), '30000,30000',
       'timer delays stay in range even when the system clock moves backwards');
+  });
+
+  test('timer preferences survive reload without arming a deadline', async page => {
+    await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      audio.setTimerHours(1.26);
+      audio.setTimerStopAt('06:30');
+      audio.setTimerFadeSeconds(500);
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await page.reload({ waitUntil: 'load' });
+    const { timerHours, timerStopAt, timerFadeSeconds, timerEndsAt } = await page.evaluate(
+      () => window.complexNoiseStill.getAudioState());
+    assertEqual(timerHours, 1.25, 'duration preference survives clock mode and reload');
+    assertEqual(timerStopAt, '06:30', 'local clock preference restored');
+    assertEqual(timerFadeSeconds, 300, 'clamped fade preference restored');
+    assertEqual(timerEndsAt, 0, 'an active deadline is session-only');
+    const cleared = await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      audio.setTimerStopAt('24:00');
+      audio.setTimerFadeSeconds(0);
+      return audio.getState();
+    });
+    assertEqual(cleared.timerStopAt, '', 'invalid time clears the clock preference');
+    assertEqual(cleared.timerFadeSeconds, 10, 'fade has a ten second minimum');
+  });
+
+  test('native sleep timer envelope renders exact silence at its audio deadline', async page => {
+    const render = await page.evaluate(async () => {
+      const sampleRate = 48_000;
+      const context = new OfflineAudioContext(1, 11 * sampleRate, sampleRate);
+      const gains = [];
+      const createGain = context.createGain.bind(context);
+      context.createGain = () => {
+        const node = createGain();
+        gains.push(node);
+        return node;
+      };
+      const audio = await import('/js/audio.js');
+      const Context = window.AudioContext;
+      const createSource = context.createBufferSource.bind(context);
+      let sourceCreated = false;
+      context.createBufferSource = () => {
+        sourceCreated = true;
+        return createSource();
+      };
+      const start = performance.now();
+      window.AudioContext = function () { return context; };
+      const now = new Date();
+      now.setHours(0, 0, 50, 0);
+      const wallClock = Date.now;
+      Date.now = () => now.getTime();
+      Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
+      Object.defineProperty(context, 'currentTime', {
+        configurable: true, get: () => sourceCreated ? 128 / sampleRate : (performance.now() - start) / 1e9,
+      });
+      try {
+        audio.setTimerStopAt('00:01');
+        audio.setTimerFadeSeconds(10);
+        await audio.play();
+      } catch (err) {
+        Date.now = wallClock;
+        throw err;
+      } finally {
+        window.AudioContext = Context;
+        delete context.state;
+        delete context.currentTime;
+      }
+
+      // A constant source isolates the envelope from the procedural noise.
+      const [volume, envelope] = gains;
+      volume.disconnect();
+      envelope.disconnect();
+      const constant = context.createConstantSource();
+      constant.connect(envelope);
+      envelope.connect(context.destination);
+      constant.start();
+      try {
+        const samples = (await context.startRendering()).getChannelData(0);
+        const end = 10 * sampleRate + 128;
+        return {
+          mid: samples[end - 5 * sampleRate],
+          before: samples[end - 1],
+          after: samples[end],
+          tailPeak: Math.max(...samples.subarray(end).map(Math.abs)),
+        };
+      } finally {
+        audio.stop(false);
+        Date.now = wallClock;
+      }
+    });
+    assert(Math.abs(render.mid - 0.5 ** 1.66) < 0.001, `native midpoint follows the perceptual shape: ${JSON.stringify(render)}`);
+    assert(render.before > 0, `audio is still fading at the sample before the deadline: ${JSON.stringify(render)}`);
+    assertEqual(render.after, 0, 'gain reaches zero at the first sample on or after the deadline');
+    assertEqual(render.tailPeak, 0, 'gain stays at zero without a JS expiry callback');
   });
 
   test('the sleep timer fires on its deadline, not on its setTimeout', async page => {
@@ -736,5 +831,26 @@ export function registerWakeLockAndTimerCases(test) {
       'a sleep timer that came due while the device slept must stop playback on return');
     assert(/timer ended/i.test(await page.evaluate(() => window.complexNoiseStill.getAudioState().status)),
       'the status should say the sleep timer ended');
+  });
+
+  test('Play can start a new session as an overdue sleep timer ends', async page => {
+    await page.evaluate(async () => (await import('/js/audio.js')).setTimerHours(0.25));
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'initial session starts');
+    await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      // Deliver the overdue page return in the same turn as a trusted Play.
+      document.getElementById('playBtn').addEventListener('click', () => {
+        const overdue = audio.getState().timerEndsAt + 1;
+        Date.now = () => overdue;
+        window.dispatchEvent(new Event('pageshow'));
+        window.expiredTimerStatus = audio.getState().status;
+      }, { capture: true, once: true });
+    });
+    await clickPlay(page);
+    assertEqual(await page.evaluate(() => window.expiredTimerStatus), 'Sleep timer ended', 'the old session ends');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'the same Play starts a new session');
+    const remaining = await page.evaluate(() => window.complexNoiseStill.getTimerRemainingMs());
+    assertEqual(remaining, 900000, 'the new session receives the configured duration');
   });
 }

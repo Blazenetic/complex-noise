@@ -25,9 +25,13 @@
 
 import {
   FADE_TIME,
+  START_FADE_TIME,
   TYPE_SWITCH_FADE_IN,
   TYPE_SWITCH_FADE_OUT,
   TIMER_MAX_HOURS,
+  TIMER_STEP_HOURS,
+  TIMER_FADE_MIN_SECONDS,
+  TIMER_FADE_MAX_SECONDS,
   STORAGE_KEYS,
   NOISE_TYPES,
   DEFAULTS,
@@ -45,7 +49,9 @@ let shaper = null;
 let eqResponse = null;
 let eqTrim = 1;
 let sourceLevel = null;
-let envelope = null;
+let envelope = null;          // transport ramp, independent of the timer
+let scheduledEnvelope = [];  // the actual combined AudioParam breakpoints
+let timerEnvelope = null;     // timer projected onto this context's clock
 
 const VOLUME_SMOOTH_S = 0.02;
 const EQ_SMOOTH_S = 0.04;
@@ -72,6 +78,8 @@ let analyser = null;
 let currentType = readEnum(STORAGE_KEYS.type, NOISE_TYPES, DEFAULTS.type);
 let currentVolume = normaliseVolume(readNumber(STORAGE_KEYS.volume, DEFAULTS.volume));
 let timerHours = normaliseTimerHours(read(STORAGE_KEYS.timer));
+let timerStopAt = normaliseTimerStopAt(read(STORAGE_KEYS.timerStopAt));
+let timerFadeSeconds = normaliseTimerFadeSeconds(read(STORAGE_KEYS.timerFadeSeconds));
 let isPlaying = false;
 let statusText = 'Ready';
 let switchFailed = false;
@@ -90,6 +98,7 @@ let wakeLock = null;
 let pendingPlay = null;
 let recovery = null;
 let suspectContext = null;
+let contextSuspendingForTimer = null;
 const RECOVERY_BACKOFF_MS = [500, 1000, 2000, 4000, 8000];
 const ACTIVE_RECOVERY_MS = 60_000;
 const RESUME_TIMEOUT_MS = 1500;
@@ -136,7 +145,7 @@ function playingStatus() {
     return INTERRUPTED_STATUS;
   }
   if (switchFailed) return 'Colour change failed · try again';
-  return timerEndsAt ? `Playing · timer ${timerHours}h` : `${label(currentType)} noise playing`;
+  return timerEndsAt ? 'Playing · sleep timer on' : `${label(currentType)} noise playing`;
 }
 
 function handleContextState() {
@@ -174,6 +183,7 @@ function noteInterruption(job) {
   if (!job.interrupted) {
     job.interrupted = true;
     cancelPendingTypeSwitch();
+    if (timerEndsAt && audioCtx) timerCeiling = Math.min(timerCeiling, timerGainAt(audioCtx.currentTime));
     if (audioCtx && audioCtx.state !== 'closed') rampEnvelope(0, 0);
     releaseWakeLock();
   }
@@ -230,7 +240,10 @@ function enterPassiveRecovery(job) {
 }
 
 function confirmRecovery(job) {
-  if (job.interrupted) rampEnvelope(1, RECOVERY_FADE_S, 0);
+  if (job.interrupted) {
+    projectTimer(Date.now());
+    rampEnvelope(1, RECOVERY_FADE_S, 0);
+  } else syncTimerEnvelope(Date.now());
   cancelRecovery();
   isPlaying = true;
   if (currentType !== sourceType && typeSwitchTimerId === null) scheduleTypeSwitch();
@@ -314,14 +327,21 @@ const listeners = new Set();
 
 /**
  * Current playback state. Treat the returned object as read-only.
- * @returns {{isPlaying: boolean, type: string, volume: number, timerHours: number, status: string}}
  */
 export function getState() {
+  const now = Date.now();
+  const timerStopAtPreviewMs = timerStopAt && !timerEndsAt ? stopAtDeadline(now) - now : 0;
   return {
     isPlaying,
     type: currentType,
     volume: currentVolume,
     timerHours,
+    timerStopAt,
+    timerFadeSeconds,
+    timerEndsAt,
+    timerRemainingMs: getTimerRemainingMs(),
+    timerStopAtPreviewMs,
+    timerStopAtUnavailable: timerStopAtRefused || timerStopAtPreviewMs > MAX_STOP_AT_MS,
     status: statusText,
   };
 }
@@ -339,6 +359,7 @@ export function subscribe(fn) {
 }
 
 function emit() {
+  syncTimerPreview();
   const snapshot = getState();
   listeners.forEach(fn => fn(snapshot));
 }
@@ -573,6 +594,8 @@ function buildAudioGraph(sampleRate) {
   eqTrim = 1;
   sourceLevel = null;
   envelope = { from: 0, to: 0, start: 0, end: 0 };
+  scheduledEnvelope = [];
+  timerEnvelope = null;
   audioCtx = context;
   recordPlaybackEvent('context-created');
 }
@@ -582,6 +605,7 @@ function discardAudioGraph() {
   if (!context) return;
   context.removeEventListener('statechange', handleContextState);
   if (suspectContext === context) suspectContext = null;
+  if (contextSuspendingForTimer === context) contextSuspendingForTimer = null;
   disposeSource(sourceNode);
   cancelPendingFadeOut();
   disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser,
@@ -693,8 +717,10 @@ function rebuildAudio(job) {
 
 async function prepareAudio(signal, job, resumeTimeoutMs = RESUME_TIMEOUT_MS) {
   signal.throwIfAborted();
-  if (audioCtx?.state === 'closed' || (audioCtx && audioCtx === suspectContext)) rebuildAudio(job);
-  else if (!audioCtx) {
+  // A fresh Play can beat the state change from the previous timer's suspend.
+  if (audioCtx && (audioCtx.state === 'closed' || audioCtx === suspectContext || audioCtx === contextSuspendingForTimer)) {
+    rebuildAudio(job);
+  } else if (!audioCtx) {
     buildAudioGraph(job?.retained?.buffer.sampleRate);
     if (job?.retained) startSource(job.retained);
   } else if (job?.retained && !sourceNode) {
@@ -713,25 +739,76 @@ async function prepareAudio(signal, job, resumeTimeoutMs = RESUME_TIMEOUT_MS) {
   }
 }
 
-function envelopeValueAt(time) {
+function transportAt(time) {
   const { from, to, start, end } = envelope;
   if (time >= end) return to;
   return from + (to - from) * clamp((time - start) / (end - start), 0, 1);
 }
 
+function scheduledEnvelopeAt(time) {
+  let previous = scheduledEnvelope[0];
+  if (!previous) return 0;
+  for (const point of scheduledEnvelope) {
+    if (point.time > time) {
+      if (point === previous) return point.value;
+      const progress = (time - previous.time) / (point.time - previous.time);
+      return previous.value + (point.value - previous.value) * progress;
+    }
+    previous = point;
+  }
+  return previous.value;
+}
+
+function timerCurveAt(time) {
+  if (!timerEnvelope) return 1;
+  const { end, fadeSeconds, ceiling } = timerEnvelope;
+  return Math.min(ceiling, clamp((end - time) / fadeSeconds, 0, 1) ** 1.66);
+}
+
+function timerGainAt(time) {
+  const transition = timerEnvelope?.transition;
+  if (!transition || time >= transition.end) return timerCurveAt(time);
+  const progress = (time - transition.start) / (transition.end - transition.start);
+  return transition.from + (timerCurveAt(transition.end) - transition.from) * progress;
+}
+
+// One AudioParam owns both fades. Sample the product on the timer's
+// breakpoints and the short transport ramp's endpoints. The rendered
+// segments are kept so cancellation can anchor to the actual scheduled gain.
+function applyEnvelope(now, anchor) {
+  const gain = envelopeGain.gain;
+  if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(now);
+  else gain.cancelScheduledValues(now);
+  gain.setValueAtTime(anchor, now);
+  scheduledEnvelope = [{ time: now, value: anchor }];
+  const times = new Set();
+  if (envelope.end > now) times.add(envelope.end);
+  if (timerEnvelope && (envelope.to > 0 || envelope.end > now)) {
+    const { end, fadeSeconds, ceiling, transition } = timerEnvelope;
+    // Include the end of any plateau caused by a backwards clock correction.
+    const fadeStart = end - fadeSeconds * ceiling ** (1 / 1.66);
+    if (transition?.end > now) times.add(transition.end);
+    if (Number.isFinite(end) && end > now) {
+      for (let time = Math.max(now, fadeStart, transition?.end ?? now); time < end; time += 1) {
+        if (time > now) times.add(time);
+      }
+      times.add(end);
+    }
+  }
+  for (const time of [...times].sort((a, b) => a - b)) {
+    const value = transportAt(time) * timerGainAt(time);
+    gain.linearRampToValueAtTime(value, time);
+    scheduledEnvelope.push({ time, value });
+  }
+}
+
 function rampEnvelope(to, duration, startValue) {
   const start = audioCtx.currentTime;
-  const gain = envelopeGain.gain;
-  // The AudioParam getter can lag the render clock. Use the model for both paths.
-  const from = duration === 0 ? to : (startValue ?? envelopeValueAt(start));
-  if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(start);
-  else gain.cancelScheduledValues(start);
-  gain.setValueAtTime(from, start);
-  const end = start + duration;
-  envelope = { from, to: from, start, end: start };
-  if (duration > 0) gain.linearRampToValueAtTime(to, end);
-  envelope.to = to;
-  envelope.end = end;
+  const from = duration === 0 ? to : (startValue ?? transportAt(start));
+  const anchor = duration === 0 || startValue !== undefined
+    ? from * timerGainAt(start) : scheduledEnvelopeAt(start);
+  envelope = { from, to, start, end: start + duration };
+  applyEnvelope(start, anchor);
 }
 
 /** Tear down the current source node immediately. */
@@ -845,21 +922,25 @@ export async function play() {
         startSource();
         checkTimerDeadline();
         if (signal.aborted) return;
-        rampEnvelope(1, FADE_TIME, 0);
+        if (!job) timerEndsAt = timerDeadline(Date.now());
+        projectTimer(Date.now());
+        rampEnvelope(1, job ? RECOVERY_FADE_S : START_FADE_TIME, 0);
       } catch (error) {
         disposeSource(sourceNode);
         sourceNode = sourceType = sourceLevel = null;
+        if (!job) clearTimer();
         recordPlaybackEvent('source-start-failed');
         throw error;
       }
     } else {
+      projectTimer(Date.now());
       rampEnvelope(1, RECOVERY_FADE_S, 0);
       if (currentType !== sourceType) scheduleTypeSwitch();
     }
     pendingPlay = null;
     isPlaying = true;
-    if (job) setStatus(playingStatus());
-    else scheduleTimer();
+    armTimer();
+    setStatus(playingStatus());
     if (isPlaying) requestWakeLock();
   } catch (error) {
     if (signal.aborted) return;
@@ -882,9 +963,10 @@ export async function play() {
 /**
  * Stop playback.
  * @param {boolean} [fade=true] ramp the gain down over FADE_TIME first
- * @param {string} [endStatus='Paused'] status shown once the fade completes
+ * @param {string} [endStatus='Paused'] status shown when playback stops
+ * @param {boolean} [timerExpiry=false] use the short deadline fade and suspend after it
  */
-export function stop(fade = true, endStatus = 'Paused') {
+export function stop(fade = true, endStatus = 'Paused', timerExpiry = false) {
   // stop() can arrive before the first resume promise resolves, while
   // isPlaying is still false. Invalidate that start before checking state.
   pendingPlay?.controller.abort();
@@ -902,7 +984,14 @@ export function stop(fade = true, endStatus = 'Paused') {
   cancelPendingFadeOut();
 
   if (canFade) {
-    rampEnvelope(0, FADE_TIME);
+    const now = audioCtx.currentTime;
+    const from = scheduledEnvelopeAt(now);
+    const context = audioCtx;
+    const duration = timerExpiry ? 0.3 : timerEndsAt
+      ? Math.min(FADE_TIME, getTimerRemainingMs() / 1000, Math.max(0, (timerEnvelope?.end ?? Infinity) - now))
+      : FADE_TIME;
+    clearTimer();
+    rampEnvelope(0, duration, from);
 
     // Hand the node to `fadingSourceNode` so a play() during the fade can
     // dispose it explicitly instead of this timeout tearing down the new one.
@@ -913,7 +1002,8 @@ export function stop(fade = true, endStatus = 'Paused') {
       disposeSource(fadingSourceNode);
       fadingSourceNode = null;
       sourceLevel = null;
-    }, FADE_TIME * 1000 + 50);
+      if (timerExpiry) suspendExpiredContext(context);
+    }, duration * 1000 + 50);
   } else {
     disposeSource(sourceNode);
     sourceNode = null;
@@ -1051,78 +1141,211 @@ export function setStillEqHigh(v) {
 function normaliseTimerHours(hours) {
   const parsed = parseFloat(hours);
   if (!Number.isFinite(parsed)) return DEFAULTS.timerHours;
-  return Math.round(clamp(parsed, 0, TIMER_MAX_HOURS) * 2) / 2;
+  return Math.round(clamp(parsed, 0, TIMER_MAX_HOURS) / TIMER_STEP_HOURS) * TIMER_STEP_HOURS;
 }
 
-// Browsers store timeout delays in a signed 32-bit integer.
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+function normaliseTimerStopAt(value) {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : '';
+}
 
-/**
- * Set the sleep timer. Takes effect immediately when playing.
- * @param {number|string} hours 0 = off
- */
+function normaliseTimerFadeSeconds(seconds) {
+  const parsed = parseFloat(seconds);
+  if (!Number.isFinite(parsed)) return DEFAULTS.timerFadeSeconds;
+  return Math.round(clamp(parsed, TIMER_FADE_MIN_SECONDS, TIMER_FADE_MAX_SECONDS));
+}
+
 export function setTimerHours(hours) {
   timerHours = normaliseTimerHours(hours);
   writeThrottled(STORAGE_KEYS.timer, timerHours);
-  if (isPlaying || recovery || pendingPlay?.job) scheduleTimer();
-  else {
-    clearTimer();
-    emit();
+  if (timerStopAt) {
+    timerStopAt = '';
+    write(STORAGE_KEYS.timerStopAt, timerStopAt);
   }
+  timerStopAtRefused = false;
+  applyTimerPreference(timerHours === 0);
 }
 
-/**
- * Wall-clock instant the current timer is due, or 0 when no timer is armed.
- *
- * The timer is the one promise this app makes that a user is asleep for, and
- * `setTimeout` is not a promise about when anything happens. A backgrounded tab
- * has its timers throttled to once a minute, and a suspended phone does not run
- * them at all — a one-hour timer on a locked handset can come back minutes or
- * hours late, still playing. Wall-clock time is what "stop in an hour" means, so
- * that is what the deadline is stored in, and `setTimeout` is demoted to a hint
- * that gets re-checked and re-armed whenever the page comes back.
- */
-let timerEndsAt = 0;
+export function setTimerStopAt(value) {
+  timerStopAt = normaliseTimerStopAt(value);
+  timerStopAtRefused = false;
+  write(STORAGE_KEYS.timerStopAt, timerStopAt);
+  applyTimerPreference();
+}
 
-function scheduleTimer() {
-  clearTimer();
-  if (timerHours > 0) {
-    const now = Date.now();
-    timerEndsAt = now + timerHours * 3600 * 1000;
-    armTimer(timerEndsAt - now);
-  }
+export function setTimerFadeSeconds(seconds) {
+  const ceiling = timerLevelForEdit();
+  timerFadeSeconds = normaliseTimerFadeSeconds(seconds);
+  writeThrottled(STORAGE_KEYS.timerFadeSeconds, timerFadeSeconds);
+  if (checkTimerDeadline()) return;
+  if (timerEndsAt) updateTimerEnvelope(ceiling);
+  emit();
+}
+
+export function extendTimer() {
+  if (checkTimerDeadline() || !timerEndsAt) return;
+  timerEndsAt += 15 * 60_000;
+  updateTimerEnvelope(1);
+  armTimer();
   setStatus(playingStatus());
 }
 
-function armTimer(ms) {
-  if (timerId) clearTimeout(timerId);
-  timerId = setTimeout(() => {
-    timerId = null;
-    // Trust the deadline over the timer that woke us. A throttled timeout can
-    // fire early as well as late, and re-arming for the remainder is both the
-    // correction and the retry.
-    if (Date.now() >= timerEndsAt) stop(true, 'Sleep timer ended');
-    else armTimer(timerEndsAt - Date.now());
-  }, clamp(ms, 0, MAX_TIMEOUT_MS));
+function stopAtDeadline(now) {
+  const [hours, minutes] = timerStopAt.split(':').map(Number);
+  const day = new Date(now);
+  const year = day.getFullYear();
+  const month = day.getMonth();
+  const date = day.getDate();
+  const first = new Date(year, month, date, hours, minutes);
+  if (first.getTime() > now) return first.getTime();
+
+  const tomorrow = new Date(year, month, date + 1, hours, minutes);
+  const foldMs = (tomorrow.getTimezoneOffset() - first.getTimezoneOffset()) * 60_000;
+  if (foldMs > 0) {
+    const second = new Date(first.getTime() + foldMs);
+    if (second.getTime() > now && second.getDate() === date
+      && second.getHours() === hours && second.getMinutes() === minutes) return second.getTime();
+  }
+  return tomorrow.getTime();
 }
 
-/**
- * Re-check the deadline against the wall clock. Page return also re-arms
- * the timeout in case the browser delayed it while the device slept.
- */
+function timerDeadline(now) {
+  if (!timerStopAt) return timerHours ? now + timerHours * 3_600_000 : 0;
+  if (timerStopAtRefused) return 0;
+  const deadline = stopAtDeadline(now);
+  if (deadline - now <= MAX_STOP_AT_MS) return deadline;
+  timerStopAtRefused = true;
+  return 0;
+}
+
+// Both clocks can stop during sleep. The audio automation produces silence
+// when audio advances, and the wall-clock deadline governs cleanup.
+let timerEndsAt = 0;
+let timerCeiling = 1;
+let timerStopAtRefused = false;
+let timerPreviewId = null;
+const MAX_STOP_AT_MS = 12 * 3_600_000;
+const TIMER_UPDATE_MS = 30_000;
+
+function syncTimerPreview() {
+  const visible = document.visibilityState === 'visible';
+  const preview = visible && timerStopAt && !timerStopAtRefused && !isPlaying && !recovery && !pendingPlay;
+  if (!preview) {
+    clearTimeout(timerPreviewId);
+    timerPreviewId = null;
+  } else if (timerPreviewId === null) {
+    timerPreviewId = setTimeout(() => {
+      timerPreviewId = null;
+      emit();
+    }, 60_000 - (Date.now() % 60_000));
+  }
+}
+
+function timerLevelForEdit() {
+  if (!timerEndsAt) return timerEnvelope && audioCtx ? timerGainAt(audioCtx.currentTime) : timerCeiling;
+  const wallFraction = clamp((timerEndsAt - Date.now()) / (timerFadeSeconds * 1000), 0, 1);
+  const audioLevel = timerEnvelope && audioCtx ? timerGainAt(audioCtx.currentTime) : 1;
+  return Math.min(timerCeiling, audioLevel, wallFraction ** 1.66);
+}
+
+function applyTimerPreference(allowRise = false) {
+  if (checkTimerDeadline()) return;
+  if (isPlaying || recovery || pendingPlay?.job) {
+    const ceiling = allowRise ? 1 : timerLevelForEdit();
+    timerEndsAt = timerDeadline(Date.now());
+    updateTimerEnvelope(ceiling);
+    armTimer();
+    setStatus(playingStatus());
+  } else emit();
+}
+
+function projectTimer(wallNow, audioNow = audioCtx.currentTime, ceiling = timerCeiling) {
+  timerEnvelope = timerEndsAt || ceiling < 1 ? {
+    end: timerEndsAt ? audioNow + Math.max(0, timerEndsAt - wallNow) / 1000 : Infinity,
+    fadeSeconds: timerFadeSeconds,
+    ceiling,
+  } : null;
+}
+
+function timerAudioRunning() {
+  return isPlaying && audioCtx?.state === 'running' && !recovery?.interrupted && !pendingPlay;
+}
+
+// Timer edits (including Extend) start from the audible level. Reconcile
+// clock drift separately so a backwards wall-clock jump cannot raise it.
+function updateTimerEnvelope(ceiling) {
+  const previousCeiling = timerCeiling;
+  timerCeiling = ceiling;
+  if (!timerAudioRunning() || (!timerEnvelope && !timerEndsAt && previousCeiling === ceiling)) return;
+  const now = audioCtx.currentTime;
+  const anchor = scheduledEnvelopeAt(now);
+  const from = timerGainAt(now);
+  projectTimer(Date.now(), now, ceiling);
+  const end = Math.min(now + START_FADE_TIME, timerEnvelope?.end ?? Infinity);
+  if (!timerEnvelope) timerEnvelope = { end: Infinity, fadeSeconds: timerFadeSeconds, ceiling: 1 };
+  if (from !== timerCurveAt(now)) timerEnvelope.transition = { from, start: now, end };
+  applyEnvelope(now, anchor);
+}
+
+function syncTimerEnvelope(wallNow) {
+  if (!timerEndsAt || !timerAudioRunning()) return;
+  const now = audioCtx.currentTime;
+  const expectedEnd = now + (timerEndsAt - wallNow) / 1000;
+  // Ignore sub-quantum/jitter differences between observations of the clocks.
+  if (Math.abs((timerEnvelope?.end ?? Infinity) - expectedEnd) < 0.05) return;
+  const anchor = scheduledEnvelopeAt(now);
+  const from = timerGainAt(now);
+  timerCeiling = Math.min(timerCeiling, from);
+  projectTimer(wallNow, now);
+  const end = Math.min(now + RECOVERY_FADE_S, timerEnvelope.end);
+  if (from > timerCurveAt(now)) timerEnvelope.transition = { from, start: now, end };
+  applyEnvelope(now, anchor);
+}
+
+function armTimer() {
+  clearTimeout(timerId);
+  timerId = null;
+  if (!timerEndsAt) return;
+  timerId = setTimeout(() => {
+    timerId = null;
+    checkTimerDeadline(true);
+  }, Math.min(TIMER_UPDATE_MS, getTimerRemainingMs()));
+}
+
 function checkTimerDeadline(rearm = false) {
-  if (timerEndsAt === 0) return;
-  const remaining = timerEndsAt - Date.now();
-  if (remaining <= 0) stop(true, 'Sleep timer ended');
-  else if (rearm) armTimer(remaining);
+  if (!timerEndsAt) return false;
+  const now = Date.now();
+  if (now >= timerEndsAt) {
+    const context = audioCtx;
+    const fade = Boolean(sourceNode && context?.state === 'running'
+      && scheduledEnvelopeAt(context.currentTime) > 0.001);
+    stop(fade, 'Sleep timer ended', true);
+    if (!fade) suspendExpiredContext(context);
+    return true;
+  }
+  if (rearm) {
+    syncTimerEnvelope(now);
+    armTimer();
+    if (timerAudioRunning()) setStatus(playingStatus());
+    else emit();
+  }
+  return false;
+}
+
+function suspendExpiredContext(context) {
+  if (audioCtx !== context || context?.state !== 'running' || pendingPlay || isPlaying) return;
+  contextSuspendingForTimer = context;
+  const clearSuspension = () => {
+    if (contextSuspendingForTimer === context) contextSuspendingForTimer = null;
+  };
+  try { context.suspend().then(clearSuspension, clearSuspension); } catch (err) { clearSuspension(); }
 }
 
 function clearTimer() {
   timerEndsAt = 0;
-  if (timerId) {
-    clearTimeout(timerId);
-    timerId = null;
-  }
+  timerCeiling = 1;
+  timerEnvelope = null;
+  clearTimeout(timerId);
+  timerId = null;
 }
 
 /**
@@ -1201,7 +1424,10 @@ function handlePageReturn() {
     checkPassiveReturn(recovery);
     return;
   }
-  if (!isPlaying) return;
+  if (!isPlaying) {
+    if (timerStopAt) emit();
+    return;
+  }
   if (!recovery) beginRecovery();
   else if (recovery.phase === 'waiting') runRecovery(recovery);
   if (!recovery?.interrupted && document.visibilityState === 'visible') requestWakeLock();
@@ -1209,6 +1435,7 @@ function handlePageReturn() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') handlePageReturn();
+  else syncTimerPreview();
 });
 window.addEventListener('pageshow', handlePageReturn);
 // Chromium lifecycle events are optional hints. Hiding or freezing the page
@@ -1217,3 +1444,5 @@ if ('onfreeze' in document) {
   document.addEventListener('freeze', () => checkTimerDeadline());
   document.addEventListener('resume', handlePageReturn);
 }
+
+syncTimerPreview();

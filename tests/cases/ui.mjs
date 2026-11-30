@@ -211,6 +211,11 @@ export function registerBootCases(test) {
       assertEqual(await page.getByRole('heading', { level: 2, name, exact: true }).count(), 1,
         `${name} must have a level-two heading`);
     }
+    await page.locator('#labPanel > summary').click();
+    assertEqual(await page.getByRole('heading', { level: 2, name: 'Lab', exact: true }).count(), 1,
+      'the open lab uses a concise heading');
+    assertEqual(await page.getByRole('heading', { level: 2, name: 'Show the lab', exact: true }).count(), 0,
+      'only the current lab heading appears in the accessibility tree');
   });
 
   test('playback buttons share the current action label', async page => {
@@ -527,13 +532,86 @@ export function registerThemeAndStatsCases(test) {
   });
 
   test('sleep timer presets and the duration slider stay in sync', async page => {
+    const presets = page.getByRole('group', { name: 'Sleep timer presets' }).getByRole('button');
+    assertEqual((await presets.allTextContents()).join(', '), 'Off, 15 min, 30 min, 45 min, 60 min, 1.5 h, 8 h',
+      'offer the requested preset choices');
     const oneHour = page.locator('[data-timer-hours="1"]');
     await oneHour.click();
     assertEqual(await page.inputValue('#timer'), '1', 'preset should update the duration');
     assertEqual(await oneHour.getAttribute('aria-pressed'), 'true', 'selected preset should read pressed');
-    await page.locator('#timer').press('ArrowRight');
-    assertEqual(await page.inputValue('#timer'), '1.5', 'slider should still offer intermediate durations');
+    const slider = page.locator('#timer');
+    await slider.press('ArrowRight');
+    assertEqual(await slider.inputValue(), '1.25', 'a keyboard step adds 15 minutes');
+    assertEqual(await slider.getAttribute('aria-valuetext'), '1 h 15 min', 'screen readers get hours and minutes');
     assertEqual(await oneHour.getAttribute('aria-pressed'), 'false', 'intermediate duration should clear the preset');
+    assert(await page.locator('#timerCountdownRow').isHidden(), 'a duration setting alone does not arm a countdown');
+  });
+
+  test('sleep timer shows an unavailable Stop at choice and clamps a focused fade input', async page => {
+    await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 0, 2, 7, 5).getTime()));
+    await page.locator('#timerOptions > summary').click();
+    await page.locator('#timerStopAt').fill('07:00');
+    await page.getByRole('button', { name: 'Set time' }).click();
+    const line = page.locator('#timerCountdown');
+    const unavailable = 'Stop at 07:00 is more than 12 h away · timer off';
+    assertEqual(await line.textContent(), unavailable, 'the preview explains a distant stop time');
+
+    const fade = page.locator('#timerFadeSeconds');
+    await fade.evaluate(input => {
+      input.focus();
+      const change = value => {
+        input.value = value;
+        input.dispatchEvent(new Event('change'));
+      };
+      change('300');
+      change('999');
+    });
+    assertEqual(await fade.inputValue(), '300', 'a focused field shows the validated maximum again');
+
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'playback starts without a timer');
+    assertEqual(await line.textContent(), unavailable, 'the refusal remains visible during playback');
+    assert(await page.locator('#timerExtend').isHidden(), 'a timer was not armed');
+    assertEqual(await page.locator('#timerStopAt').inputValue(), '07:00', 'the saved choice remains selected');
+    assertEqual(await page.locator('#status').textContent(), 'Brown noise playing', 'the live status stays truthful');
+  });
+
+  test('sleep timer options arm a local stop time, extend it and save the fade', async page => {
+    await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 0, 2, 1, 2).getTime()));
+    const options = page.locator('#timerOptions > summary');
+    await options.click();
+    assertEqual(await page.inputValue('#timerFadeSeconds'), '60', 'fade defaults to 60 seconds');
+    await page.locator('#timerFadeSeconds').fill('90');
+    await page.locator('#timerFadeSeconds').press('Tab');
+    await page.locator('#timerStopAt').fill('02:14');
+    // A subscribed audio render must preserve an unapplied native time input.
+    await page.evaluate(async () => (await import('/js/audio.js')).setVolume(0.2));
+    assertEqual(await page.inputValue('#timerStopAt'), '02:14', 'pending time survives other setting changes');
+    await page.getByRole('button', { name: 'Set time' }).click();
+    assertEqual(await page.locator('#timer').getAttribute('aria-valuetext'), 'Off (duration setting)',
+      'the slider announces its duration setting during clock mode');
+    assertEqual(await page.locator('[data-timer-hours="0"]').getAttribute('aria-pressed'), 'false',
+      'clock mode must not show Off selected');
+    const line = page.locator('#timerCountdown');
+    assertEqual(await line.textContent(), 'Stop at 02:14 · in 1 h 12 m', 'preview before Play');
+    assert(await page.locator('#timerExtend').isHidden(), 'Extend is available after Play');
+    assertEqual(await line.getAttribute('aria-live'), null, 'the preview stays quiet');
+    await options.click();
+    await clickPlay(page);
+    await until(page, () => document.getElementById('timerCountdown').textContent === 'Ends 02:14 · 1 h 12 m left',
+      12000, 'Play arms the clock timer and renders its countdown');
+
+    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'the live region uses a fixed status');
+    await page.getByRole('button', { name: '+15 min, extend timer' }).click();
+    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'extension keeps the live region quiet');
+    assertEqual(await page.locator('#timerCountdown').textContent(), 'Ends 02:29 · 1 h 27 m left',
+      'extension uses the active deadline');
+    await page.locator('[data-timer-hours="0"]').click();
+    assert(await page.locator('#timerCountdownRow').isHidden(), 'Off removes the countdown and extend control');
+    assertEqual(await page.locator('#timerStopAt').inputValue(), '', 'Off clears the stop-at choice');
+
+    await page.reload();
+    assertEqual(await page.inputValue('#timerFadeSeconds'), '90', 'fade setting survives reload');
   });
 
 }

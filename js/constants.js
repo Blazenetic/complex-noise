@@ -7,7 +7,8 @@
 /** Buffer length in seconds — long enough for inaudible loop seams on stochastic signals */
 export const BUFFER_DURATION = 12;
 
-/** Fade in/out duration in seconds for smooth start/stop */
+/** Transport fade durations in seconds. */
+export const START_FADE_TIME = 3;
 export const FADE_TIME = 0.9;
 
 /** Cross-fade timings used when switching noise type mid-playback (seconds) */
@@ -16,6 +17,19 @@ export const TYPE_SWITCH_FADE_IN = 0.25;
 
 /** Sleep timer ceiling in hours, matching the range in index.html. */
 export const TIMER_MAX_HOURS = 10;
+export const TIMER_STEP_HOURS = 0.25;
+export const TIMER_FADE_MIN_SECONDS = 10;
+export const TIMER_FADE_MAX_SECONDS = 300;
+
+export function formatTimerDuration(ms, compact = false) {
+  if (!Number.isFinite(ms) || ms <= 0) return 'Off';
+  const totalMinutes = Math.ceil(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const minuteUnit = compact ? 'm' : 'min';
+  if (!hours) return `${minutes} ${minuteUnit}`;
+  return minutes ? `${hours} h ${minutes} ${minuteUnit}` : `${hours} h`;
+}
 
 /** Noise types the UI and generator both understand. Add new colours here first. */
 export const NOISE_TYPES = ['brown', 'pink', 'white', 'green', 'fan', 'rain'];
@@ -31,6 +45,7 @@ export const DEFAULTS = {
   type: 'brown',
   volume: 0.22,
   timerHours: 0,
+  timerFadeSeconds: 60,
   theme: 'dark',
   eq: 0,
   stillFieldEnabled: true,
@@ -104,6 +119,8 @@ export const STORAGE_KEYS = {
   type: 'complexNoise_type',
   volume: 'complexNoise_volume',
   timer: 'complexNoise_timer',
+  timerStopAt: 'complexNoise_timerStopAt',
+  timerFadeSeconds: 'complexNoise_timerFadeSeconds',
   stillTheme: 'complexNoise_stillTheme',
   stillEqLow: 'complexNoise_stillEqLow',
   stillEqMid: 'complexNoise_stillEqMid',

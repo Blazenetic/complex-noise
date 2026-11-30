@@ -612,6 +612,11 @@ noise rather than the listening volume.
   "simplify" this back to a single `setTimeout` — the overshoot it prevents is
   the app playing for hours past the hour the user asked for, which is the one
   promise it makes to somebody who is asleep.
+- **The sleep timer fade reaches silence on the audio clock.** The absolute
+  `timerEndsAt` remains the deadline. JavaScript expiry normally cleans up
+  an already silent source. If a wall-clock jump leaves audible gain, use the
+  short deadline fade before teardown. Only Extend or Off may raise timer gain.
+  A fade length or deadline edit during a fade caps gain at its current level.
 - **Persist the parsed value, not the argument.** `setTimerHours` takes a string
   from a range input. Writing the raw argument stored whatever arrived while the
   engine ran on the number it fell back to, so the control and the sound

@@ -1,0 +1,140 @@
+import { assert, assertEqual, storage } from '../lib/helpers.mjs';
+
+/** Register the boot browser cases. */
+export function registerBootCases(test) {
+  test('loads with no console or page errors', async page => {
+    assertEqual(page.errors.length, 0, `page reported errors: ${page.errors.join(' | ')}`);
+    const booted = await page.evaluate(() => typeof window.complexNoiseStill);
+    assertEqual(booted, 'object', 'app did not boot (window.complexNoiseStill missing)');
+  });
+
+  test('defaults: Stats button uses aria-pressed and deep-bone colour is set', async page => {
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Stats (Info labels) should default to on');
+    assertEqual(await page.getAttribute('#stillFieldTextureToggle', 'aria-checked'), 'true', 'Background texture should default to on');
+    assertEqual(await page.getAttribute('.type-btn[data-type="brown"]', 'aria-pressed'), 'true', 'brown should be the default type');
+    assertEqual(await page.getAttribute('#stillFieldToggle', 'aria-checked'), 'true', 'Still Field should default to on');
+  });
+}
+
+/** Register the theme and stats browser cases. */
+export function registerThemeAndStatsCases(test) {
+  test('theme toggles to bone and uses deep-bone #E0D6C8', async page => {
+    assertEqual(await page.getAttribute('html', 'data-still-theme'), 'dark', 'should start dark');
+    await page.click('.theme-seg[data-theme="bone"]');
+    await page.waitForTimeout(150);
+    assertEqual(await page.getAttribute('html', 'data-still-theme'), 'bone', 'should switch to bone');
+    assertEqual(await page.getAttribute('#themeColorMeta', 'content'), '#E0D6C8', 'theme-color meta should follow');
+    assertEqual(await page.getAttribute('meta[name="color-scheme"]', 'content'), 'light', 'color-scheme meta should follow');
+    assertEqual(await storage(page, 'complexNoise_stillTheme'), 'bone', 'theme should persist');
+  });
+
+  test('Stats card button toggles and persists', async page => {
+    await page.click('#stillFieldNerdToggle');
+    await page.waitForTimeout(100);
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats button should read unpressed');
+    assertEqual(await storage(page, 'complexNoise_stillFieldNerd'), 'false', 'nerd preference should persist');
+    await page.reload({ waitUntil: 'load' });
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats should restore as off');
+    await page.click('#stillFieldNerdToggle');
+    await page.waitForTimeout(100);
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Stats should be back on');
+  });
+}
+
+/** Register the mobile browser cases. */
+export function registerMobileCases(test) {
+  test('mobile Stats stays above controls and fits short screens', async page => {
+    for (const width of [320, 390, 520]) {
+      await page.setViewportSize({ width, height: 640 });
+      const layout = await page.evaluate(() => {
+        const hud = document.getElementById('nerdHud').getBoundingClientRect();
+        const header = document.querySelector('header').getBoundingClientRect();
+        return { right: hud.right, left: hud.left, bottom: hud.bottom, headerTop: header.top };
+      });
+      assert(layout.left >= 0 && layout.right <= width, `Stats overflows at ${width}px`);
+      assert(layout.bottom <= layout.headerTop, `Stats covers the header at ${width}px`);
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.click('#nerdFoldBtn');
+    const panel = await page.locator('#nerdHud').boundingBox();
+    assert(panel.y + panel.height <= 390, 'expanded Stats must fit a short landscape viewport');
+  });
+
+  test('mobile Stats launcher uses flow while immersion keeps it floating', async page => {
+    await page.click('#stillFieldNerdToggle');
+    const launcher = page.locator('.nerd-mobile-toggle');
+    assert(await launcher.isVisible(), 'Stats launcher should remain available');
+    const clear = await page.evaluate(() =>
+      document.querySelector('.nerd-mobile-toggle').getBoundingClientRect().bottom
+        <= document.querySelector('header').getBoundingClientRect().top);
+    assert(clear, 'Stats launcher must not cover the header');
+    await page.click('#uiChromeMinimise');
+    assertEqual(await launcher.evaluate(el => getComputedStyle(el).position), 'fixed',
+      'immersion keeps the Stats launcher within reach');
+    await launcher.click();
+    assert(await page.locator('#nerdHud').isVisible(), 'Stats should reopen in immersion');
+    await page.keyboard.press('Escape');
+    assertEqual(await page.locator('#nerdHud').evaluate(el => getComputedStyle(el).position), 'relative',
+      'restoring controls puts Stats back into the flow');
+  });
+
+  test('immersion focus follows the visible controls across repeated transitions', async page => {
+    assertEqual(await page.locator('.minimised-chrome').evaluate(el => el.inert), true,
+      'invisible mini player must be inert at boot');
+    await page.locator('#minimisedPlayBtn').evaluate(el => el.focus());
+    assertEqual(await page.evaluate(() => document.activeElement.id === 'minimisedPlayBtn'), false,
+      'the invisible mini player must not accept focus');
+    for (let i = 0; i < 3; i++) {
+      await page.click('#uiChromeMinimise');
+      assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeToggle',
+        'minimising should focus the way back');
+      assertEqual(await page.locator('.minimised-chrome').evaluate(el => el.inert), false,
+        'visible mini player must be interactive');
+      await page.keyboard.press('Escape');
+      assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeMinimise',
+        'Escape should restore focus to the full interface');
+      assertEqual(await page.locator('.minimised-chrome').evaluate(el => el.inert), true,
+        'restoring must remove the mini player from keyboard navigation');
+    }
+  });
+
+  test('mobile viewport permits browser zoom', async page => {
+    const viewport = await page.getAttribute('meta[name="viewport"]', 'content');
+    assert(!/user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(?:\D|$)/i.test(viewport),
+      'visitors must be able to enlarge small controls and text');
+    const prevented = await page.evaluate(() => {
+      const event = new Event('gesturestart', { bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assertEqual(prevented, false, 'gesturestart must not be cancelled');
+  });
+}
+
+/** Register the touch target browser cases. */
+export function registerTouchTargetCases(test) {
+  test('interactive controls are labelled and reach 44px touch targets', async page => {
+    const audit = await page.evaluate(() => {
+      const problems = [];
+      document.querySelectorAll('input, select, button').forEach(el => {
+        const labelled = el.getAttribute('aria-label')
+          || el.getAttribute('aria-labelledby')
+          || (el.id && document.querySelector(`label[for="${el.id}"]`))
+          || el.textContent.trim();
+        if (!labelled) problems.push(el.id || el.className || el.tagName);
+      });
+      return problems;
+    });
+    assertEqual(audit.length, 0, `unlabelled controls: ${audit.join(', ')}`);
+
+    const small = await page.evaluate(() => {
+      const out = [];
+      document.querySelectorAll('button').forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.height < 44) out.push(`${el.id || el.className}: ${Math.round(r.height)}px`);
+      });
+      return out;
+    });
+    assertEqual(small.length, 0, `touch targets under 44px: ${small.join(', ')}`);
+  });
+}

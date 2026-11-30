@@ -332,6 +332,8 @@ export function registerPlaybackCases(test) {
   });
 
   test('audio recovery resumes the existing loop after context suspension', async page => {
+    // Exercise the native audio clock without competing canvas work.
+    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldEnabled(false));
     await clickPlay(page);
     // In Firefox, the click can return before the initial resume completes.
     await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
@@ -368,6 +370,7 @@ export function registerPlaybackCases(test) {
   });
 
   test('audio recovery accepts one trusted gesture while resume is pending', async page => {
+    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldEnabled(false));
     await clickPlay(page);
     await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
       5000, 'initial playback is active');

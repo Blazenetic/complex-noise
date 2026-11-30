@@ -82,6 +82,11 @@ could capture a zero countdown before initial Play completed. On A3's
 round-two head, both cases passed in Ubuntu WebKit with the updated assertion.
 The cases remain enabled on all three engines.
 
+On the dependency-updated base, both Firefox recovery cases passed five
+serial repeats. An overlapping four-worker local run timed out. The recovery
+fixtures now disable the Still Field to focus on native audio. With that
+change, both cases passed five repeats with four workers.
+
 ## Acceptance boundary
 
 Deterministic lifecycle tests cover cancellation, expiry, bounded retries,

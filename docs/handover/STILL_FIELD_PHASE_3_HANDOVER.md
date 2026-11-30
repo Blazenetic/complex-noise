@@ -1,13 +1,14 @@
 # Still Field phase 3 — execution handover
 
-Status: implementation complete; ready for review
+Historical handover. At preparation, implementation was complete and ready for review.
+
 Branch: `agent/still-field-phase-3`  
 Base: `main` at `6d01f3ac65cc31ab905162a6e025c8ed036b64cc`  
 Prepared: 29 July 2026
 
-This is the working brief for the next Still Field session. Read
+This was the working brief for the next Still Field session. Read
 [`AGENTS.md`](../../AGENTS.md) and
-[`STILL_FIELD_ARCHITECTURE.md`](../STILL_FIELD_ARCHITECTURE.md) before editing
+[`still-field-architecture.md`](../still-field-architecture.md) before editing
 code. The architecture document remains the source of truth for module
 ownership and dependency direction; this document turns its phase-three
 handover into an executable sequence.
@@ -282,7 +283,7 @@ git diff --check
 ```
 
 When module boundaries move, run the DAG checker from
-[`STILL_FIELD_ARCHITECTURE.md`](../STILL_FIELD_ARCHITECTURE.md). For visual or
+[`still-field-architecture.md`](../still-field-architecture.md). For visual or
 interaction changes, inspect the running app over HTTP in a real browser and
 check console/page errors. Do not claim visual equivalence from static review.
 

@@ -6,10 +6,10 @@
  *
  *   node scripts/capture-screenshots.mjs
  *
- * Produces the disciplined set defined in docs/SCREENSHOTS.md into
+ * Produces the disciplined set defined in docs/screenshots.md into
  * docs/screenshots/. Overwrites existing files of the same name.
  *
- * After the PNGs are good, update README.md + docs/INFO_LAYER.md embeds
+ * After the PNGs are good, update README.md + docs/info-layer.md embeds
  * and captions in the same PR, then optionally delete this script or leave
  * it as a non-published helper for future re-runs.
  *
@@ -280,7 +280,7 @@ async function main() {
     await context.close();
   }
 
-    console.log('Done. Review docs/screenshots/ then update README + INFO_LAYER embeds.');
+    console.log('Done. Review docs/screenshots/ then update README.md and docs/info-layer.md embeds.');
   } finally {
     await browser.close();
     await server.close();

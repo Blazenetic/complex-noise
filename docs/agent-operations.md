@@ -34,14 +34,14 @@ write scope, hard stops, and acceptance gate.
 | Work | Read first | Typical focused gate |
 |---|---|---|
 | Audio, colour, timer, wake lock | `js/noise.js`, `js/audio.js`, relevant constants and tests | `npm test -- --filter=<behaviour>` |
-| Still Field state or API | `docs/STILL_FIELD_ARCHITECTURE.md`, `js/still-field.js` | front-door and relevant unit/browser tests |
-| Renderer hot loop or memory | `js/still-field/loop.js`, owning pass, `docs/STILL_FIELD_ARCHITECTURE.md` | focused tests plus matched profiler evidence |
-| HUD, callouts, edge labels | `docs/INFO_LAYER.md`, `js/hud.js`, owning renderer module, `js/app.js` | info/HUD tests and visual browser check |
+| Still Field state or API | `docs/still-field-architecture.md`, `js/still-field.js` | front-door and relevant unit/browser tests |
+| Renderer hot loop or memory | `js/still-field/loop.js`, owning pass, `docs/still-field-architecture.md` | focused tests plus matched profiler evidence |
+| HUD, callouts, edge labels | `docs/info-layer.md`, `js/hud.js`, owning renderer module, `js/app.js` | info/HUD tests and visual browser check |
 | UI, theme, immersion | `index.html`, `css/styles.css`, `js/app.js`, state owner | targeted browser tests and desktop/phone check |
 | Storage or a control default | `js/constants.js`, `js/storage.js`, matching markup and tests | defaults/storage browser tests |
 | CI or test harness | CI section of `AGENTS.md`, `.github/workflows/ci.yml`, `tests/run.mjs` | `npm run check` and workflow diff review |
-| Screenshots | `docs/SCREENSHOTS.md`, `scripts/capture-screenshots.mjs`, active screenshot handover | regenerate, inspect every PNG, then full gate |
-| Narrative documentation | `docs/README.md` and the relevant source-of-truth document | links/content review and `git diff --check` |
+| Screenshots | `docs/screenshots.md`, `scripts/capture-screenshots.mjs`, active screenshot handover | regenerate, inspect every PNG, then full gate |
+| Narrative documentation | `docs/readme.md` and the relevant source-of-truth document | links/content review and `git diff --check` |
 
 Use `rg` and exact paths. Do not recursively load every historical document.
 
@@ -66,8 +66,8 @@ the same environment and `PROFILE_ROOT` when making a performance claim.
 - Stage explicit paths if a commit is authorized; never use `git add .`.
 - Keep runtime dependencies at zero and do not add a build step silently.
 - Update tests with deliberate behaviour changes.
-- Update `docs/INFO_LAYER.md` for displayed metrics or overlay behaviour and
-  `docs/STILL_FIELD_ARCHITECTURE.md` for renderer ownership or data-flow changes.
+- Update `docs/info-layer.md` for displayed metrics or overlay behaviour and
+  `docs/still-field-architecture.md` for renderer ownership or data-flow changes.
 - Inspect screenshots at native resolution after regeneration.
 - Do not push, mutate a PR, merge, release, deploy, or replace external assets
   without authority for that external action.

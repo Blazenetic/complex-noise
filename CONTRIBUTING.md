@@ -13,11 +13,11 @@ If you want to help — brilliant. Fork it. Break things carefully. Tell us what
 
 - **Just want the noise?** → [Live demo](https://blazenetic.github.io/complex-noise/)
 - **Want to understand the architecture before touching anything?** → **[AGENTS.md](./AGENTS.md)** (the technical contract — clean, professional, zero banter. Agents start here.)
-- **Want the origin story and the sprint (with the numbers)?** → [History](./docs/HISTORY.md)
-- **Want to meet the cast?** → [Meet the Lab](./docs/MEET_THE_LAB.md)
+- **Want the origin story and the sprint (with the numbers)?** → [History](./docs/history.md)
+- **Want to meet the cast?** → [Meet the Lab](./docs/meet-the-lab.md)
 - **Want every document?** → [docs/](./docs/)
 - **Want the quantitative Lab Log?** → [Changelog](./CHANGELOG.md)
-- **Want the full instrumentation contract (eight modes, φ offset, heat trail, fold)?** → [Info Layer](./docs/INFO_LAYER.md)
+- **Want the full instrumentation contract (eight modes, φ offset, heat trail, fold)?** → [Info Layer](./docs/info-layer.md)
 
 ---
 

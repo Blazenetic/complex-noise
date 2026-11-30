@@ -1,15 +1,15 @@
 # Still Field phase 5 — close the HUD contract in both directions
 
-Status: implementation complete; browser CI pending
+Historical handover. At preparation, implementation was complete and browser CI was pending.
 
 Base: `main` at `49be3f2` (the merge of PR #37)
 
 Prepared: 29 July 2026
 
 Read [`AGENTS.md`](../../AGENTS.md) and
-[`STILL_FIELD_ARCHITECTURE.md`](../STILL_FIELD_ARCHITECTURE.md) before editing
-code. This brief supersedes the phase-four handover as the active starting
-point; phase four remains the full review record.
+[`still-field-architecture.md`](../still-field-architecture.md) before editing
+code. This brief superseded the phase-four handover at the time. Phase four
+remains the full review record.
 
 ---
 

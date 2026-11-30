@@ -37,10 +37,12 @@ Process and measurement records kept out of the main visitor index:
 
 | File | Purpose |
 |------|---------|
-| [handover/STILL_FIELD_PHASE_5_HANDOVER.md](./handover/STILL_FIELD_PHASE_5_HANDOVER.md) | **Active brief.** The bidirectional HUD row contract, the target-browser profile tracked in issue #38, and the next independent guards in priority order |
+| [handover/STILL_FIELD_PHASE_7_HANDOVER.md](./handover/STILL_FIELD_PHASE_7_HANDOVER.md) | Historical handover for the edge-label measurement table bound and its tests |
+| [handover/STILL_FIELD_PHASE_6_HANDOVER.md](./handover/STILL_FIELD_PHASE_6_HANDOVER.md) | Historical handover for named source-listing value slots and their checked mapping |
+| [handover/STILL_FIELD_PHASE_5_HANDOVER.md](./handover/STILL_FIELD_PHASE_5_HANDOVER.md) | Historical handover for the bidirectional HUD row contract and the target-browser profile tracked in issue #38 |
 | [handover/ISSUE_38_PROFILE_RESULTS.md](./handover/ISSUE_38_PROFILE_RESULTS.md) | Matched pre/post raster-release steady-state and interaction-churn evidence, target-browser environment, decision-rule outcome, and reproduction commands |
-| [handover/STILL_FIELD_PHASE_4_HANDOVER.md](./handover/STILL_FIELD_PHASE_4_HANDOVER.md) | Post-merge review of the three refactor PRs: what was checked function-by-function, the three self-claims the code was not keeping, and the eight things deliberately left alone (superseded as the active brief) |
-| [handover/STILL_FIELD_PHASE_3_HANDOVER.md](./handover/STILL_FIELD_PHASE_3_HANDOVER.md) | Phase-three profiling matrix, decision gates, invariants, validation and definition of done (superseded as the active brief) |
+| [handover/STILL_FIELD_PHASE_4_HANDOVER.md](./handover/STILL_FIELD_PHASE_4_HANDOVER.md) | Historical post-merge review of the three refactor PRs, including function-level checks and the findings they produced |
+| [handover/STILL_FIELD_PHASE_3_HANDOVER.md](./handover/STILL_FIELD_PHASE_3_HANDOVER.md) | Historical phase-three profiling matrix, decision gates, invariants, validation and definition of done |
 | [handover/SCREENSHOTS_REFRESH_HANDOVER.md](./handover/SCREENSHOTS_REFRESH_HANDOVER.md) | Screenshots depth-refresh audit trail (complete) |
 
 The PRODUCT_REQUIREMENTS document is **historical context**, kept because it explains why the app looks and behaves the way it does. It is not a current specification. The live technical contract is [AGENTS.md](../AGENTS.md).

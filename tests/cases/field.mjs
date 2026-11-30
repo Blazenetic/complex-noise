@@ -311,6 +311,7 @@ export function registerFieldCases(test) {
 
     assertEqual(await page.evaluate(() => window.infoFaultProbe.attempts), 1,
       'toggling Stats must leave the failed stage disabled');
+    await page.settleConsoleErrors();
     assertEqual(page.errors.filter(message => message === expectedError).length, 1,
       'the info failure must log once with its stack');
   }, { expectedPageErrors: [expectedError] });
@@ -499,8 +500,11 @@ export function registerFieldCases(test) {
     await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
       5000, 'the source listing did not appear');
 
-    const headerY = () => page.evaluate(async () => {
-      const { hitsCodeHeader } = await import('/js/still-field/code-ticker.js');
+    await page.evaluate(async () => {
+      window.fixtureHitsCodeHeader = (await import('/js/still-field/code-ticker.js')).hitsCodeHeader;
+    });
+    const headerY = () => page.evaluate(() => {
+      const hitsCodeHeader = window.fixtureHitsCodeHeader;
       for (let y = 0; y < window.innerHeight; y++) {
         if (hitsCodeHeader(1200, y)) return y + 8;
       }
@@ -515,9 +519,11 @@ export function registerFieldCases(test) {
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldState().codeFolded), true,
       'a press on the title bar should fold the listing');
 
-    await until(page, async previousY => {
-      const { hitsCodeHeader } = await import('/js/still-field/code-ticker.js');
-      return !hitsCodeHeader(1200, previousY);
+    await until(page, previousY => {
+      const hitsCodeHeader = window.fixtureHitsCodeHeader;
+      if (hitsCodeHeader(1200, previousY)) return false;
+      for (let y = 0; y < window.innerHeight; y++) if (hitsCodeHeader(1200, y)) return true;
+      return false;
     }, 3000, 'the folded header did not settle in its new position', expandedY);
     await page.mouse.click(1200, await headerY());
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldState().codeFolded), false,

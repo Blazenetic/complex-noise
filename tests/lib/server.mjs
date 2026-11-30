@@ -60,3 +60,38 @@ export function startServer(root) {
     });
   });
 }
+
+/** Serve a fresh origin so modulepreload, faults and offline use hit a real server. */
+export async function startBrowserFixture(page, fault = () => undefined) {
+  const origin = new URL(page.url()).origin;
+  const server = createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, origin);
+      const action = await fault(url.pathname);
+      const headers = {
+        'Cache-Control': 'no-store',
+        'Content-Type': MIME[extname(url.pathname)] || 'application/octet-stream',
+      };
+      if (action?.status) {
+        response.writeHead(action.status, headers).end();
+        return;
+      }
+      const upstream = await globalThis.fetch(url);
+      headers['Content-Type'] = upstream.headers.get('Content-Type') || 'application/octet-stream';
+      const body = action?.transform
+        ? action.transform(await upstream.text())
+        : new Uint8Array(await upstream.arrayBuffer());
+      response.writeHead(upstream.status, headers).end(body);
+    } catch (error) {
+      response.writeHead(500).end(error.message);
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/`,
+    close: () => server.listening && new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }),
+  };
+}

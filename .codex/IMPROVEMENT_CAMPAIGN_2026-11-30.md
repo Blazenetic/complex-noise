@@ -25,11 +25,34 @@ This document proposes work; it does not implement it.
 
 ## Authority
 
-- **Granted by the request:** review, research, the planning records, and
-  opening this draft PR.
-- **Not yet granted:** implementing any unit, merging, deploying, changing
-  repository settings (branch protection, Pages source), or deleting branches
-  or worktrees. Each of those needs fresh authority from the owner.
+- **Granted by the planning request:** review, research, the planning records,
+  and opening this draft PR.
+
+### Programme mandate (owner, 30 November 2026)
+
+The owner asked the liaison to run this plan in program mode: "use your best
+judgement and ambition … Get this onto main and working well in hosted so I
+can use it."
+
+- **Outcome:** the campaign's units land on `main` in waves, and the hosted
+  app at <https://blazenetic.github.io/complex-noise/> works well on phone and
+  desktop.
+- **Authorised:** implementing units; branches, commits, pushes and PRs;
+  merging reviewed, green PRs to `main` (the liaison merges, workers do not);
+  the Pages deploy change in Q5, which is what "working well in hosted" needs.
+- **Decisions:** the liaison accepted the section 1 recommended defaults under
+  "best judgement", with two limits. D3 and P4 ("Let the screen sleep") stay
+  gated on device evidence. P3 ships only behind a flag, off by default.
+- **Still the owner's:** D10 branch protection, D11 branch and worktree
+  pruning, and any device-survival claim (section 4).
+- **Team:** a Codex squad. The lead is Sol (gpt-6.2-sol, high effort, normal
+  service tier) and owns integration. Workers are Sol at medium effort in
+  isolated worktrees. Claude (high effort) runs independent review gates on
+  the audio, renderer, harness, service worker and deploy units. Sonnet
+  (high effort) helpers assist the liaison.
+- **Route:** campaign 1 covers waves 0–1, campaign 2 wave 2, campaign 3
+  wave 3, and campaign 4 the Chromium-verifiable parts of wave 4 plus Q5.
+  Wave 5 follows if time allows.
 
 ## Read first
 
@@ -815,6 +838,10 @@ Report: diff summary, exact gate output, probe before/after, anything skipped
   no runtime or test file.
 
 ## Next safe action
+
+Superseded by the programme mandate above: the defaults are accepted, and
+campaign 1 (Q1, Q2 and U2, then Q3, A1, R1 and U1) starts once this PR merges.
+The original steps were:
 
 1. Put section 1's decisions to the owner, or confirm the recommended
    defaults.

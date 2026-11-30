@@ -14,6 +14,9 @@ export const FADE_TIME = 0.9;
 export const TYPE_SWITCH_FADE_OUT = 0.15;
 export const TYPE_SWITCH_FADE_IN = 0.25;
 
+/** Sleep timer ceiling in hours, matching the range in index.html. */
+export const TIMER_MAX_HOURS = 10;
+
 /** Noise types the UI and generator both understand. Add new colours here first. */
 export const NOISE_TYPES = ['brown', 'pink', 'white', 'green', 'fan', 'rain'];
 

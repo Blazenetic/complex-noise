@@ -29,17 +29,29 @@ Confirmed lifecycle gaps corrected here:
 A colour replacement now prepares and starts a candidate before retiring the
 existing source. If buffer allocation, source creation, connection or start
 fails, the candidate is disposed, the previous selection is restored and the
-gain fades back to the current volume. Initial source failures leave playback
-stopped and offer a retry. These paths do not establish physical output or fix
-all possible AudioContext setup failures.
+gain fades back to the current volume.
+
+The engine publishes the context and analyser only after the complete graph is
+connected and the state listener is registered. Setup failure disconnects
+partial nodes and closes the context. A rejected resume keeps the complete
+graph available for the next play. Starting again after closure builds a fresh
+graph. If initial source or fade setup fails, the engine disposes the source
+and offers a retry.
+
+Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
+Missing or non-finite values use the off setting. The engine keeps the absolute
+deadline and caps each scheduled delay at the browser's signed 32-bit limit,
+including after a backward clock adjustment. Volume values outside 0–1 use
+the soft default of 0.22. Valid saved levels, including zero, are restored.
 
 ## Evidence and limits
 
 `npm run test:audio` runs deterministic fake-context lifecycle tests. These prove
-ordering and cancellation, not browser output. `npm test` runs these first, then
-the real Chromium suite. The added browser cases exercise context suspend/resume
-and render three 12-second brown and white loops at 44.1, 48 and 96 kHz with an
-`OfflineAudioContext`, comparing every output sample with the expected loop.
+graph rollback, retries and transport ordering. `npm test` runs these first,
+then the Chromium suite, which checks timer and volume restoration, exercises
+context suspend/resume and renders three 12-second brown and white loops at
+44.1, 48 and 96 kHz with an `OfflineAudioContext`, comparing every output
+sample with the expected loop.
 Offline rendering verifies samples and native loop scheduling, not Bluetooth,
 speaker output, locked-phone playback or eight-hour reliability.
 

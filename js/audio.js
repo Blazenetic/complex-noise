@@ -27,13 +27,14 @@ import {
   FADE_TIME,
   TYPE_SWITCH_FADE_IN,
   TYPE_SWITCH_FADE_OUT,
+  TIMER_MAX_HOURS,
   STORAGE_KEYS,
   NOISE_TYPES,
   DEFAULTS,
   EQ_MIN_DB,
   EQ_MAX_DB,
 } from './constants.js';
-import { write, writeThrottled, readNumber, readEnum, clamp } from './storage.js';
+import { write, writeThrottled, read, readNumber, readEnum, clamp } from './storage.js';
 import { generateNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
@@ -48,8 +49,8 @@ let analyser = null;
 
 // --- Module-private state (restored from storage) ---
 let currentType = readEnum(STORAGE_KEYS.type, NOISE_TYPES, DEFAULTS.type);
-let currentVolume = clamp(readNumber(STORAGE_KEYS.volume, DEFAULTS.volume), 0, 1);
-let timerHours = Math.max(0, readNumber(STORAGE_KEYS.timer, DEFAULTS.timerHours));
+let currentVolume = normaliseVolume(readNumber(STORAGE_KEYS.volume, DEFAULTS.volume));
+let timerHours = normaliseTimerHours(read(STORAGE_KEYS.timer));
 let isPlaying = false;
 let statusText = 'Ready';
 let switchFailed = false;
@@ -66,7 +67,7 @@ let fadingSourceNode = null;  // source still audible during a fade-out
 let typeSwitchTimerId = null; // delayed source replacement during a colour dip
 let wakeLock = null;
 let playRequest = 0;          // invalidates an async start when stop wins the race
-let resumePending = false;
+let resumingContext = null;
 const playbackEvents = [];
 const PLAYBACK_EVENT_LIMIT = 32;
 
@@ -109,18 +110,20 @@ function handleContextState() {
 }
 
 async function resumeExistingSource() {
-  if (!isPlaying || resumePending || !audioCtx
-      || !['suspended', 'interrupted'].includes(audioCtx.state)) return;
-  resumePending = true;
+  const context = audioCtx;
+  if (!isPlaying || !context || resumingContext === context
+      || !['suspended', 'interrupted'].includes(context.state)) return;
+  resumingContext = context;
   recordPlaybackEvent('resume-request');
   try {
-    await audioCtx.resume();
-    checkTimerDeadline();
+    await context.resume();
+    if (context === audioCtx) checkTimerDeadline();
   } catch (err) {
+    if (context !== audioCtx) return;
     recordPlaybackEvent('resume-failed');
     if (isPlaying) setStatus('Audio interrupted · pause and play to retry');
   } finally {
-    resumePending = false;
+    if (resumingContext === context) resumingContext = null;
   }
 }
 
@@ -217,59 +220,84 @@ export function getAudioContext() {
 // Graph construction
 // ----------------------------------------------------------
 
+function disconnectNodes(...nodes) {
+  for (const node of nodes) {
+    try { node?.disconnect(); } catch (err) { /* continue disposing the graph */ }
+  }
+}
+
+function buildAudioGraph() {
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) throw new Error('Web Audio API is not available in this browser');
+  // Sleep playback values glitch resistance and power use over instrument-
+  // style response latency. This is a browser hint, not a dropout guarantee.
+  const context = new Ctor({ latencyHint: 'playback' });
+  let low, mid, high, meter, gain;
+  try {
+    low = context.createBiquadFilter();
+    low.type = 'lowshelf';
+    low.frequency.value = 220;
+    low.gain.value = stillEqLow;
+
+    mid = context.createBiquadFilter();
+    mid.type = 'peaking';
+    mid.frequency.value = 1000;
+    mid.Q.value = 0.85;
+    mid.gain.value = stillEqMid;
+
+    high = context.createBiquadFilter();
+    high.type = 'highshelf';
+    high.frequency.value = 3500;
+    high.gain.value = stillEqHigh;
+
+    // Meter the filtered noise before applying the listening volume.
+    meter = context.createAnalyser();
+    meter.fftSize = 256;
+    meter.smoothingTimeConstant = 0.82;
+    meter.minDecibels = -90;
+    meter.maxDecibels = -10;
+
+    gain = context.createGain();
+    gain.gain.value = 0;
+
+    low.connect(mid);
+    mid.connect(high);
+    high.connect(meter);
+    meter.connect(gain);
+    gain.connect(context.destination);
+    context.addEventListener('statechange', handleContextState);
+  } catch (err) {
+    disconnectNodes(low, mid, high, meter, gain);
+    try { context.close().catch(() => {}); } catch (closeError) { /* retain the setup error */ }
+    throw err;
+  }
+
+  stillEqLowNode = low;
+  stillEqMidNode = mid;
+  stillEqHighNode = high;
+  analyser = meter;
+  gainNode = gain;
+  audioCtx = context;
+  recordPlaybackEvent('context-created');
+}
+
 /**
  * Ensure AudioContext and the permanent node chain exist and are running.
  * Must be called from a user gesture the first time (browser autoplay policy).
  */
 async function ensureAudio() {
-  if (!audioCtx) {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) throw new Error('Web Audio API is not available in this browser');
-    // Sleep playback values glitch resistance and power use over instrument-
-    // style response latency. This is a browser hint, not a dropout guarantee.
-    audioCtx = new Ctor({ latencyHint: 'playback' });
-    audioCtx.addEventListener('statechange', handleContextState);
-    recordPlaybackEvent('context-created');
-
-    // Still EQ nodes
-    stillEqLowNode = audioCtx.createBiquadFilter();
-    stillEqLowNode.type = 'lowshelf';
-    stillEqLowNode.frequency.value = 220;
-    stillEqLowNode.gain.value = stillEqLow;
-
-    stillEqMidNode = audioCtx.createBiquadFilter();
-    stillEqMidNode.type = 'peaking';
-    stillEqMidNode.frequency.value = 1000;
-    stillEqMidNode.Q.value = 0.85;
-    stillEqMidNode.gain.value = stillEqMid;
-
-    stillEqHighNode = audioCtx.createBiquadFilter();
-    stillEqHighNode.type = 'highshelf';
-    stillEqHighNode.frequency.value = 3500;
-    stillEqHighNode.gain.value = stillEqHigh;
-
-    // Analyser for Still Field. Sits before the gain node on purpose: the
-    // visualisation should reflect the noise itself, not the listening volume.
-    analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.82;
-    analyser.minDecibels = -90;
-    analyser.maxDecibels = -10;
-
-    // Gain
-    gainNode = audioCtx.createGain();
-    gainNode.gain.value = 0;
-
-    // Permanent chain: EQ → analyser → gain → dest
-    stillEqLowNode.connect(stillEqMidNode);
-    stillEqMidNode.connect(stillEqHighNode);
-    stillEqHighNode.connect(analyser);
-    analyser.connect(gainNode);
-    gainNode.connect(audioCtx.destination);
+  if (audioCtx?.state === 'closed') {
+    audioCtx.removeEventListener('statechange', handleContextState);
+    disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser, gainNode);
+    if (resumingContext === audioCtx) resumingContext = null;
+    audioCtx = gainNode = analyser = stillEqLowNode = stillEqMidNode = stillEqHighNode = null;
   }
-  if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
-    await audioCtx.resume();
+  if (!audioCtx) buildAudioGraph();
+  const context = audioCtx;
+  if (context.state === 'suspended' || context.state === 'interrupted') {
+    await context.resume();
   }
+  if (context.state === 'closed') throw new Error('Audio context closed before playback');
 }
 
 /** Tear down the current source node immediately. */
@@ -339,11 +367,14 @@ function cancelPendingTypeSwitch() {
  * @returns {Promise<void>} rejects if the AudioContext cannot be created/resumed
  */
 export async function play() {
-  // Repeated play requests must not reroll the noise or restart the sleep timer.
+  // Repeated play preserves the loop and deadline while the context can resume.
   if (isPlaying) {
     checkTimerDeadline();
-    await resumeExistingSource();
-    return;
+    if (!isPlaying || audioCtx.state !== 'closed') {
+      await resumeExistingSource();
+      return;
+    }
+    stop(false, 'Audio interrupted · press play to retry');
   }
   const request = ++playRequest;
   // A pause started less than FADE_TIME ago has a teardown queued that would
@@ -362,16 +393,18 @@ export async function play() {
 
   try {
     startSource();
+    const now = audioCtx.currentTime;
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+    gainNode.gain.linearRampToValueAtTime(currentVolume, now + FADE_TIME);
   } catch (err) {
+    disposeSource(sourceNode);
+    sourceNode = null;
+    sourceType = null;
     recordPlaybackEvent('source-start-failed');
     setStatus('Could not start audio · press play to retry');
     throw err;
   }
-
-  const now = audioCtx.currentTime;
-  gainNode.gain.cancelScheduledValues(now);
-  gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-  gainNode.gain.linearRampToValueAtTime(currentVolume, now + FADE_TIME);
 
   isPlaying = true;
   setStatus(playingStatus());
@@ -483,12 +516,16 @@ export function setType(type) {
   emit();
 }
 
+function normaliseVolume(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULTS.volume;
+}
+
 /**
  * Set master volume. Persists and ramps if playing.
  * @param {number} v 0–1
  */
 export function setVolume(v) {
-  currentVolume = clamp(v, 0, 1);
+  currentVolume = normaliseVolume(v);
   writeThrottled(STORAGE_KEYS.volume, currentVolume);
   if (isPlaying && gainNode) {
     const now = audioCtx.currentTime;
@@ -529,16 +566,21 @@ export function setStillEqHigh(v) {
 // Sleep timer
 // ----------------------------------------------------------
 
+function normaliseTimerHours(hours) {
+  const parsed = parseFloat(hours);
+  if (!Number.isFinite(parsed)) return DEFAULTS.timerHours;
+  return Math.round(clamp(parsed, 0, TIMER_MAX_HOURS) * 2) / 2;
+}
+
+// Browsers store timeout delays in a signed 32-bit integer.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 /**
  * Set the sleep timer. Takes effect immediately when playing.
  * @param {number|string} hours 0 = off
  */
 export function setTimerHours(hours) {
-  timerHours = Math.max(0, parseFloat(hours) || 0);
-  // Persist the *parsed* value, not the argument. The slider hands over a
-  // string, and anything unparseable used to be stored verbatim while the
-  // engine ran on the 0 it fell back to — so the control and the sound
-  // disagreed on the next load.
+  timerHours = normaliseTimerHours(hours);
   writeThrottled(STORAGE_KEYS.timer, timerHours);
   if (isPlaying) scheduleTimer();
   else emit();
@@ -575,7 +617,7 @@ function armTimer(ms) {
     // correction and the retry.
     if (Date.now() >= timerEndsAt) stop(true, 'Sleep timer ended');
     else armTimer(timerEndsAt - Date.now());
-  }, Math.max(0, ms));
+  }, clamp(ms, 0, MAX_TIMEOUT_MS));
 }
 
 /**

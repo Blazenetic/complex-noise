@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 let instance;
 let deferResume = false;
+let nextContextFault = null;
 class FakeContext extends EventTarget {
   constructor(options) {
     super();
@@ -18,12 +19,20 @@ class FakeContext extends EventTarget {
     this.buffers = 0;
     this.sources = [];
     this.resumeCalls = 0;
-    this.fail = null;
+    this.fail = nextContextFault;
+    nextContextFault = null;
+    this.destination = {};
+    this.nodes = [];
+    this.closeCalls = 0;
     this.ramps = [];
   }
   changeState(state) { this.state = state; this.dispatchEvent(new Event('statechange')); }
   resume() {
     this.resumeCalls++;
+    if (this.fail === 'resume') {
+      this.fail = null;
+      return Promise.reject(new Error('resume'));
+    }
     return new Promise(resolve => {
       this.finishResume = (notify = true) => {
         if (notify) this.changeState('running');
@@ -33,14 +42,44 @@ class FakeContext extends EventTarget {
       if (!deferResume) this.finishResume();
     });
   }
-  createBiquadFilter() {
-    return { frequency: {}, gain: {}, Q: {}, connect() {} };
+  close() {
+    this.closeCalls++;
+    this.changeState('closed');
+    return Promise.resolve();
   }
-  createAnalyser() { return { connect() {} }; }
+  failOnce(fault) {
+    if (this.fail !== fault) return;
+    this.fail = null;
+    throw new Error(fault);
+  }
+  createGraphNode(method) {
+    this.failOnce(method);
+    const context = this;
+    const node = {
+      output: null,
+      disconnected: false,
+      connect(destination) {
+        this.output = destination;
+        if (destination === context.destination) context.failOnce('connect(destination)');
+      },
+      disconnect() { this.output = null; this.disconnected = true; },
+    };
+    this.nodes.push(node);
+    return node;
+  }
+  createBiquadFilter() {
+    return Object.assign(this.createGraphNode('createBiquadFilter'), { frequency: {}, gain: {}, Q: {} });
+  }
+  createAnalyser() { return this.createGraphNode('createAnalyser'); }
   createGain() {
     const context = this;
-    return { connect() {}, gain: { value: 0, cancelScheduledValues() {},
-      setValueAtTime() {}, linearRampToValueAtTime(value) { context.ramps.push(value); } } };
+    return Object.assign(this.createGraphNode('createGain'), {
+      gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {},
+        linearRampToValueAtTime(value) {
+          context.failOnce('initial ramp');
+          context.ramps.push(value);
+        } },
+    });
   }
   createBuffer(channels, length) {
     this.onBuffer?.();
@@ -53,7 +92,10 @@ class FakeContext extends EventTarget {
     if (this.fail === 'create') throw new Error('create');
     const context = this;
     const source = { stopped: false, disconnected: false,
-      connect() { if (context.fail === 'connect') throw new Error('connect'); },
+      connect(destination) {
+        if (context.fail === 'connect') throw new Error('connect');
+        this.output = destination;
+      },
       disconnect() { this.disconnected = true; },
       start() { if (context.fail === 'start') throw new Error('start'); },
       stop() { this.stopped = true; } };
@@ -76,11 +118,83 @@ async function freshAudio() {
   globalThis.document = new EventTarget();
   document.visibilityState = 'visible';
   deferResume = false;
+  nextContextFault = null;
   const audio = await import(`../js/audio.js?test=${serial++}`);
   audio.setTimerHours(0);
   audio.setType('brown');
   return audio;
 }
+
+for (const fault of ['createGain', 'createAnalyser', 'createBiquadFilter', 'connect(destination)']) {
+  test(`graph setup rolls back a one-shot ${fault} failure and retries`, async () => {
+    const audio = await freshAudio();
+    nextContextFault = fault;
+    const failed = audio.play();
+    const partial = instance;
+    await assert.rejects(failed, { message: fault });
+    assert.equal(audio.getAudioContext(), null);
+    assert.equal(audio.getAnalyser(), null);
+    assert.equal(audio.getIsPlaying(), false);
+    assert.equal(partial.closeCalls, 1);
+    assert.equal(partial.state, 'closed');
+    assert.equal(partial.sources.length, 0);
+    assert.ok(partial.nodes.every(node => node.disconnected));
+
+    await audio.play();
+    assert.notEqual(instance, partial);
+    assert.equal(audio.getAudioContext(), instance);
+    assert.equal(instance.state, 'running');
+    assert.equal(audio.getIsPlaying(), true);
+    assert.equal(instance.sources.length, 1);
+    const [low, mid, high, analyser, gain] = instance.nodes;
+    assert.equal(instance.sources[0].output, low);
+    assert.equal(low.output, mid);
+    assert.equal(mid.output, high);
+    assert.equal(high.output, analyser);
+    assert.equal(audio.getAnalyser(), analyser);
+    assert.equal(analyser.output, gain);
+    assert.equal(gain.output, instance.destination);
+    audio.stop(false);
+  });
+}
+
+test('resume rejection retains the complete graph for the next play', async () => {
+  const audio = await freshAudio();
+  nextContextFault = 'resume';
+  await assert.rejects(audio.play(), /resume/);
+  const suspended = instance;
+  const analyser = audio.getAnalyser();
+  assert.ok(analyser);
+  assert.equal(audio.getAudioContext(), suspended);
+  assert.equal(suspended.closeCalls, 0);
+  assert.equal(suspended.sources.length, 0);
+  assert.equal(audio.getIsPlaying(), false);
+  await audio.play();
+  assert.equal(instance, suspended);
+  assert.equal(audio.getAnalyser(), analyser);
+  assert.equal(suspended.resumeCalls, 2);
+  assert.equal(suspended.sources.length, 1);
+  audio.stop(false);
+});
+
+test('explicit play rebuilds a closed context and disposes its old source', async () => {
+  const audio = await freshAudio();
+  await audio.play();
+  const closed = instance;
+  await closed.close();
+  await audio.play();
+  assert.notEqual(instance, closed);
+  assert.equal(closed.resumeCalls, 1);
+  assert.equal(closed.sources[0].stopped, true);
+  assert.equal(closed.sources[0].disconnected, true);
+  assert.ok(closed.nodes.every(node => node.disconnected));
+  assert.equal(audio.getIsPlaying(), true);
+  assert.equal(instance.sources.length, 1);
+  const events = audio.getPlaybackDiagnostics().events.length;
+  closed.dispatchEvent(new Event('statechange'));
+  assert.equal(audio.getPlaybackDiagnostics().events.length, events);
+  audio.stop(false);
+});
 
 test('stop cancels an unresolved first play without creating a source', async () => {
   const audio = await freshAudio();
@@ -244,8 +358,8 @@ test('timer and switch status follow the active deadline and interruption', asyn
   audio.stop(false);
 });
 
-test('initial source failures remain stopped and can be retried', async () => {
-  for (const fault of ['buffer', 'create', 'connect', 'start']) {
+test('initial source and fade setup failures remain stopped and can be retried', async () => {
+  for (const fault of ['buffer', 'create', 'connect', 'start', 'initial ramp']) {
     const audio = await freshAudio();
     // Initialise the context without creating a source.
     deferResume = true;

@@ -45,6 +45,12 @@ export async function renderEqGraph({
   });
   window.AudioContext = function () { return context; };
   simulateRunning();
+  // The live transport checks that its clock advances before starting a source.
+  // Offline rendering starts later, so give setup a near-zero advancing clock.
+  const setupStart = performance.now();
+  Object.defineProperty(context, 'currentTime', {
+    configurable: true, get: () => (performance.now() - setupStart) / 1e9,
+  });
   Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
   try {
     audio.setTimerHours(0);
@@ -56,6 +62,7 @@ export async function renderEqGraph({
     Math.random = random;
     window.AudioContext = originalContext;
     delete context.state;
+    delete context.currentTime;
   }
 
   shaper.disconnect();
@@ -379,6 +386,9 @@ export function registerPlaybackCases(test) {
       document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a' }));
     });
     await until(page, () => window.recoveryCalls === 1, 5000, 'automatic recovery begins');
+    for (const key of ['Escape', 'Shift', 'Control']) await page.keyboard.press(key);
+    assertEqual(await page.evaluate(() => window.recoveryCalls), 1,
+      'Escape and bare modifiers do not consume the recovery gesture');
     await page.keyboard.press('a');
     await page.mouse.click(1, 1);
     await until(page, () => window.didRecover(), 5000, 'trusted key press recovers audio');

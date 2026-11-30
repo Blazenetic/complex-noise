@@ -14,8 +14,8 @@ cause of an audible gap.
 
 Confirmed lifecycle gaps corrected here:
 
-- An unresolved first `play()` could start after `stop()` had returned. A
-  request generation now invalidates that stale start.
+- An unresolved first `play()` could start after `stop()` had returned. Stop
+  now cancels the pending start and invalidates late results.
 - Repeated `play()` calls regenerated the buffer and restarted the sleep timer.
   They now preserve the source and deadline.
 - A visible page could stay silent after a context interruption. Recovery now
@@ -32,9 +32,9 @@ gain fades back to the current volume.
 
 The engine publishes the context and analyser only after the complete graph is
 connected and the state listener is registered. Setup failure disconnects
-partial nodes and closes the context. If the first resume rejects, the complete graph stays available for the next
-Play. If initial source or fade setup fails, the
-engine also disposes the source.
+partial nodes and closes the context. If the first resume rejects, the complete
+graph stays available for the next Play. If initial source or fade setup fails,
+the engine also disposes the source.
 
 Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
 Missing or non-finite values use the off setting. The engine keeps the absolute
@@ -69,18 +69,26 @@ also checks on `pageshow`, on return to a visible tab and on Chromium's
 document resume event when available. Hidden tabs can continue playing.
 
 Recovery checks the original sleep deadline before resuming, retrying or
-accepting a result. Each resume gets 1.5 seconds to settle. Automatic retries
-wait 500 ms, 1 s and 2 s. A trusted pointer or keyboard gesture can supersede
-one pending attempt. Stop or timer expiry cancels recovery and invalidates
-late results. If the context was interrupted, the loop is disposed immediately
-so a late native resume cannot play through a pending fade.
+accepting a result. Play and automatic recovery both allow 1.5 seconds for
+each resume and verify that the audio clock advances. The quick clock check
+keeps healthy starts responsive. Two full 500 ms samples must confirm a stall
+before the engine tries one suspend and resume. If the clock still fails or
+the context closes, recovery rebuilds with the same generated buffer, sample
+rate, volume and EQ. Each confirmed return from interruption fades in from
+zero over 200 ms, including returns on the original context.
 
-The engine verifies that the audio clock advances over 500 ms. A stalled or
-closed context is replaced using the same generated buffer at its original
-sample rate and the current volume and EQ. The replacement starts muted,
-then fades in once its clock advances. When retries run out, the engine
-disposes the graph, releases the wake lock and shows **Tap to resume noise**.
-Pressing Play then starts a new session with the selected timer duration.
+Active recovery lasts about a minute. Retry delays are 500 ms, 1 s, 2 s, 4 s
+and then 8 s. A page return can bring a scheduled retry forward. One trusted
+pointer or activating key can supersede a pending resume. Stop cancels all
+pending work and uses the normal fade if the context is running.
+
+After the active phase, **Tap to resume noise** means the engine has released
+the wake lock and is keeping the existing source muted. It waits for a native
+state change without polling. If the OS returns the context to running, the
+engine verifies the clock and fades in before reporting playback and requesting
+the wake lock again. Manual Play also retries the retained session. The old
+sleep deadline holds during either recovery path. Stop or deadline expiry
+ends that session. Play after expiry starts a new one.
 
 The matched p8 probe uses a simulated interruption and a hung resume in
 Chromium. A real alarm, call or Bluetooth route change still needs a device

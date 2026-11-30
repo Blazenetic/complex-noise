@@ -14,14 +14,13 @@ cause of an audible gap.
 
 Confirmed lifecycle gaps corrected here:
 
-- An unresolved first `play()` could start after `stop()` had returned. A
-  request generation now invalidates that stale start.
+- An unresolved first `play()` could start after `stop()` had returned. Stop
+  now cancels the pending start and invalidates late results.
 - Repeated `play()` calls regenerated the buffer and restarted the sleep timer.
   They now preserve the source and deadline.
-- Context suspension/interruption was not reflected in status. State changes
-  now update status; returning to a visible page attempts to resume the same
-  source after checking the sleep deadline. Rejected resumes remain retryable
-  through pause/play. This cannot override browser or OS restrictions.
+- A visible page could stay silent after a context interruption. Recovery now
+  starts on the context state change and resumes the existing loop where
+  possible. Returning to the page also checks that the audio clock advances.
 - The context now requests the standard `playback` latency hint. Browsers may
   ignore it; it favours power/glitch resistance over musical-instrument latency.
   It is not a promise of fewer dropouts on any particular device.
@@ -33,12 +32,9 @@ gain fades back to the current volume.
 
 The engine publishes the context and analyser only after the complete graph is
 connected and the state listener is registered. Setup failure disconnects
-partial nodes and closes the context. A rejected resume keeps the complete
-graph available for the next play. Retrying a closed graph during an active
-session keeps the original sleep deadline. If that deadline passes while the
-replacement starts, playback stays stopped. If the attempt fails, its deadline
-is cleared so the next Play starts a new session. If initial source or fade
-setup fails, the engine also disposes the source.
+partial nodes and closes the context. If the first resume rejects, the complete
+graph stays available for the next Play. If initial source or fade setup fails,
+the engine also disposes the source.
 
 Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
 Missing or non-finite values use the off setting. The engine keeps the absolute
@@ -65,6 +61,42 @@ steps remained below the maximum internal adjacent-sample steps. This bounded
 sample set rules out neither all random sequences nor device interruptions.
 Brown can exceed ±1 before master gain (maximum 1.087 in that set).
 The output stages below reserve headroom for EQ boosts and catch remaining peaks.
+
+## Recovering an interrupted session
+
+A context state change starts recovery while playback is requested. The engine
+also checks on `pageshow`, on return to a visible tab and on Chromium's
+document resume event when available. Hidden tabs can continue playing.
+
+Recovery checks the original sleep deadline before resuming, retrying or
+accepting a result. Play shows **Starting audio…** after one second and allows
+up to ten seconds for a resume. The context can report that it is running
+even if its native resume promise remains pending. Background attempts use
+a 1.5-second limit. Both paths verify that the audio clock advances. The
+quick check keeps healthy starts responsive. Two full 500 ms samples must
+confirm a stall before the engine tries one suspend and resume. If the
+clock still fails or the context closes, recovery rebuilds with the same
+generated buffer, sample rate, volume and EQ. Each confirmed return from
+interruption fades in from zero over 200 ms, including on the original context.
+
+Active recovery lasts about a minute. Retry delays are 500 ms, 1 s, 2 s, 4 s
+and then 8 s. A page return can bring a scheduled retry forward. One trusted
+pointer or activating key can supersede a pending resume. Muting playback
+releases the wake lock immediately. Stop cancels all pending work and uses
+the normal fade if the context is running.
+
+After the active phase, **Interrupted · press Play to resume** means the
+engine is keeping the existing source muted. It can detect native playback on
+entering the passive phase, on a state change or on a page return. Each of
+these signals can trigger one clock check. When playback returns, the engine
+fades in before reporting playback and requesting the wake lock again. Manual
+Play also retries the retained session. The original sleep deadline holds
+during either recovery path. Stop or deadline expiry ends that session.
+Play after expiry starts a new one.
+
+The matched p8 probe uses a simulated interruption and a hung resume in
+Chromium. A real alarm, call or Bluetooth route change still needs a device
+tryout. [A3 recovery evidence](../.codex/evidence/2026-11-30/audio/p8-recovery.md)
 
 ## Output gain and colour changes
 

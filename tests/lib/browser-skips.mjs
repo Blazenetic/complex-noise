@@ -10,8 +10,6 @@ export const browserSkips = {
   firefox: new Map([
     cdpCase,
     ...offlineSuspendCases,
-    ['audio recovery resumes the existing loop after context suspension',
-      'FF-1: recovery/timer check quarantined pending A3. Remove this entry and rerun the case on Firefox after A3.'],
   ]),
   webkit: new Map([cdpCase]),
 };

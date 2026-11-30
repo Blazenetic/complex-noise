@@ -2,6 +2,132 @@ import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
 
 /** Register the field browser cases. */
 export function registerFieldCases(test) {
+  test('field resize preserves both canvases when pixel dimensions are unchanged', async page => {
+    const alphas = await page.evaluate(async () => {
+      const { stopLoop } = await import('/js/still-field/loop.js');
+      const { resizeField } = await import('/js/still-field/nodes.js');
+      const { surfaces } = await import('/js/still-field/view.js');
+      stopLoop();
+      resizeField();
+      const contexts = [surfaces.fieldCtx, surfaces.infoCtx];
+      for (const ctx of contexts) {
+        ctx.globalAlpha = 1;
+        ctx.fillRect(0, 0, 4, 4);
+      }
+      resizeField();
+      return contexts.map(ctx => ctx.getImageData(0, 0, 1, 1).data[3]);
+    });
+    assertEqual(alphas.join(','), '255,255', 'a no-op resize should retain the pixels on both canvases');
+  });
+
+  test('field resize rescales nodes and clears links only when the aspect changes', async page => {
+    const result = await page.evaluate(async () => {
+      const { stopLoop } = await import('/js/still-field/loop.js');
+      const { population, resizeField } = await import('/js/still-field/nodes.js');
+      const field = await import('/js/still-field.js');
+      stopLoop();
+      field.setStillFieldDepth(0.81);
+      const resize = (width, height) => {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+        resizeField();
+      };
+      // Both viewports sit at the same population cap. With this depth, dividing
+      // the old and new world sizes yields slightly different X and Y scales.
+      resize(834, 552);
+      const count = population.nodes.length;
+      const [node] = population.nodes;
+      node.x = 12;
+      node.y = -24;
+      population.links[1] = 0.5;
+      resize(973, 644);
+      const uniform = { x: node.x, y: node.y, link: population.links[1] };
+      population.links[1] = 0.5;
+      resize(973, 645);
+      return {
+        count,
+        finalCount: population.nodes.length,
+        uniform,
+        aspect: { x: node.x, y: node.y, link: population.links[1] },
+      };
+    });
+    assertEqual(result.finalCount, result.count, 'this fixture should keep the node count constant');
+    assertEqual(result.uniform.link, 0.5, 'uniform scaling should retain the link envelope');
+    assert(Math.abs(result.uniform.x - 14) < 1e-12 && Math.abs(result.uniform.y + 28) < 1e-12,
+      'uniform scaling should rescale both node coordinates');
+    assertEqual(result.aspect.link, 0, 'a height-only change should clear the link envelope');
+    assert(Math.abs(result.aspect.x - 14) < 1e-12 &&
+      Math.abs(result.aspect.y - result.uniform.y * 645 / 644) < 1e-12,
+      'a height-only change should rescale the vertical coordinate');
+  });
+
+  test('field resize follows DPR alone, rearms the listener and caps the canvases at 2', async page => {
+    // Emulate resolution-query changes independently of resize events. Changing
+    // Chromium device metrics also emits a window resize in this harness.
+    await page.addInitScript(() => {
+      const nativeMatchMedia = window.matchMedia.bind(window);
+      let dpr = 1;
+      const queries = [];
+      Object.defineProperty(window, 'devicePixelRatio', { get: () => dpr });
+      window.matchMedia = query => {
+        const resolution = /^\(resolution:\s*([\d.]+)dppx\)$/.exec(query);
+        if (!resolution) return nativeMatchMedia(query);
+        const ratio = Number(resolution[1]);
+        const target = new window.EventTarget();
+        Object.defineProperty(target, 'matches', { get: () => dpr === ratio });
+        queries.push(target);
+        return target;
+      };
+      window.changeTestDpr = next => {
+        const previouslyMatched = queries.filter(query => query.matches);
+        dpr = next;
+        for (const query of previouslyMatched) {
+          query.dispatchEvent(new Event('change'));
+        }
+        return queries.length;
+      };
+    });
+    await page.reload();
+    const result = await page.evaluate(async () => {
+      const { stopLoop } = await import('/js/still-field/loop.js');
+      const { resizeField } = await import('/js/still-field/nodes.js');
+      const { surfaces } = await import('/js/still-field/view.js');
+      stopLoop();
+      resizeField();
+      resizeField();
+      const contexts = [surfaces.fieldCtx, surfaces.infoCtx];
+      // The first fractional DPR is exact in Float32 and rounds down to the
+      // original backing dimensions at the harness's 390 × 844 viewport.
+      const samples = [1.0009765625, 1.5, 3, 4, 1, 1.5].map(dpr => {
+        for (const ctx of contexts) {
+          ctx.globalAlpha = 1;
+          ctx.fillRect(0, 0, 4, 4);
+        }
+        const queries = window.changeTestDpr(dpr);
+        return { queries, canvases: contexts.map(ctx => ({
+          width: ctx.canvas.width, height: ctx.canvas.height, scale: ctx.getTransform().a,
+          cssWidth: ctx.canvas.style.width, cssHeight: ctx.canvas.style.height,
+          alpha: ctx.getImageData(0, 0, 1, 1).data[3],
+        })) };
+      });
+      return { width: window.innerWidth, height: window.innerHeight, samples };
+    });
+    const scales = [1.0009765625, 1.5, 2, 2, 1, 1.5];
+    for (const [index, { queries, canvases }] of result.samples.entries()) {
+      const scale = scales[index];
+      for (const canvas of canvases) {
+        assertEqual(canvas.scale, scale, 'a resolution change should update the transform at the capped DPR');
+        assertEqual(canvas.width, Math.floor(result.width * scale), 'backing width should follow DPR');
+        assertEqual(canvas.height, Math.floor(result.height * scale), 'backing height should follow DPR');
+        assertEqual(canvas.cssWidth, result.width + 'px', 'CSS width should follow the viewport');
+        assertEqual(canvas.cssHeight, result.height + 'px', 'CSS height should follow the viewport');
+        assertEqual(canvas.alpha, index === 0 || index === 3 ? 255 : 0,
+          'pixels should survive a DPR change whenever the backing dimensions are unchanged');
+      }
+      assertEqual(queries, index + 2, 'one resolution query should be armed per DPR');
+    }
+  });
+
   test('Field Lab defaults match constants.js', async page => {
     // A default that drifts away from DEFAULTS is how a "harmless" tuning commit
     // silently changes what every existing user sees on next load.

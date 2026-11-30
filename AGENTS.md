@@ -445,8 +445,8 @@ noise rather than the listening volume.
   the 5-cell half-neighbourhood are visited, so a pair that stops being visited
   freezes its envelope at whatever strength it held. `stepNodes()` calls
   `clearLinksFor()` on world wrap for exactly this reason, alongside the
-  existing call on respawn, and `resizeField()` drops the whole array when a
-  rescale changes the world's shape. If you add another way for a node to move
+  existing call on respawn, and `resizeField()` clears the array when the
+  viewport aspect ratio changes. If you add another way for a node to move
   discontinuously, clear its links too.
 - **Callout timing is procedural, not an interval.** Mode dwell is
   `D · (0.72 + 0.56 · frac(kφ))`, acquisition and release use different energy

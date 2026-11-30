@@ -80,6 +80,19 @@ export function read(key) {
 }
 
 /**
+ * Read the shared value even if this tab has a pending or failed write.
+ * @param {string} key
+ * @returns {string|null}
+ */
+export function readPersisted(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
  * Write a value (coerced to string). Never throws. Returns true if saved to disk.
  * @param {string} key
  * @param {string|number|boolean} value

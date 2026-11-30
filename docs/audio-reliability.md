@@ -99,12 +99,23 @@ tryout. [A3 recovery evidence](../.codex/evidence/2026-11-30/audio/p8-recovery.m
 
 The volume slider maps position `x` to linear gain `x³`. Half travel sets
 gain to 0.125, about −18 dB relative to full travel. The default gain remains
-0.22, shown at 60% travel. On first load with a valid legacy volume, the engine
-stores its cube root as a versioned slider position. This preserves the first
-Play level, including a saved zero. If the write fails, the legacy value is
-still available to retry on reload. The range rounds the displayed position to
-its step, and only an input changes the gain. Programmatic volume getters and
+0.22, shown at 60% travel. Positions below 0.10 produce less than 0.001
+gain (−60 dB relative to full travel), effectively silent by design.
+The curve has been checked in browser renders. Listening on a physical device
+is still unverified. The range rounds the displayed position to its step.
+Only an input changes the gain. Programmatic volume getters and
 `setVolume(gain)` use linear gain.
+
+The old and new versions share two values. `complexNoise_volume` always holds
+the linear gain, so an older version or rollback starts at the saved level.
+`complexNoise_volumeCubicV1` holds the corresponding slider position and
+marks the migration. Writes from the new version keep both values in step.
+On load and on a storage event from another tab, the new version keeps the
+quieter gain if the two valid values disagree and rewrites the pair. This
+also handles a partial save. If either value is invalid, the other valid
+value supplies the gain. If both are invalid on load, gain defaults to 0.22.
+An open tab already running pre-A6 code picks up the shared gain the next
+time it loads. The new version listens for changes while it is open.
 
 The analyser reads the filtered noise before the listening volume and transport
 envelope. Volume changes use a 20 ms smoothing time constant. The independent

@@ -1,4 +1,4 @@
-const VERSION = '8d4265192014';
+const VERSION = '62d032267f1a';
 const scope = self.registration.scope;
 const cachePrefix = `complex-noise:${scope}:assets:`;
 const cacheName = cachePrefix + VERSION;

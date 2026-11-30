@@ -40,7 +40,10 @@ export function registerPersistenceCases(test) {
   test('volume migration retries quota failures and the saved position survives reloads', async page => {
     const legacyKey = 'complexNoise_volume';
     const positionKey = 'complexNoise_volumeCubicV1';
-    await page.evaluate(key => localStorage.setItem(key, '0.5'), legacyKey);
+    await page.evaluate(([legacy, position]) => {
+      localStorage.setItem(legacy, '0.5');
+      localStorage.removeItem(position);
+    }, [legacyKey, positionKey]);
     await page.addInitScript(key => {
       const setItem = Storage.prototype.setItem;
       window.volumeWriteAttempts = 0;
@@ -82,26 +85,111 @@ export function registerPersistenceCases(test) {
     assert(Math.abs(restored.state.volume - 0.5) < 1e-15, 'reloaded gain preserves the migrated level');
     await page.evaluate(() => window.sessionStorage.removeItem('allow-volume-write'));
     await page.locator('#volume').fill('0.5');
-    const interrupted = await page.evaluate(async key => {
+    const interrupted = await page.evaluate(async ([legacy, position]) => {
       window.dispatchEvent(new Event('pagehide'));
       const store = await import('/js/storage.js');
-      return [store.read(key), localStorage.getItem(key)];
-    }, positionKey);
-    assertEqual(interrupted[0], '0.5', 'failed save keeps the new position live');
-    assertEqual(interrupted[1], migrated.position, 'failed save leaves the previous position durable');
+      return { live: store.read(position), position: localStorage.getItem(position),
+        legacy: localStorage.getItem(legacy) };
+    }, [legacyKey, positionKey]);
+    assertEqual(interrupted.live, '0.5', 'failed save keeps the new position live');
+    assertEqual(interrupted.position, migrated.position, 'failed save leaves the previous position durable');
+    assertEqual(interrupted.legacy, '0.125', 'the legacy key reflects the quieter gain despite the partial save');
     const afterFailure = await readVolume();
-    assertEqual(afterFailure.position, migrated.position, 'reload after failure restores the last saved position');
-    assertEqual(afterFailure.writes, 0, 'failed save does not restart migration');
+    assertEqual(afterFailure.position, migrated.position, 'the failed repair leaves the previous position durable');
+    assertEqual(afterFailure.writes, 1, 'reload retries the incomplete save');
+    assertEqual(afterFailure.state.volume, 0.125, 'reloading a partial save keeps the quieter gain');
 
     await page.evaluate(() => window.sessionStorage.setItem('allow-volume-write', '1'));
-    await page.locator('#volume').fill('0.5');
-    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    for (let reload = 0; reload < 2; reload++) {
-      const saved = await readVolume();
-      assertEqual(saved.position, '0.5', 'the new position survives reload');
-      assertEqual(saved.legacy, '0.5', 'saving the slider leaves the legacy gain intact');
-      assertEqual(saved.state.volume, 0.125, 'saved slider position wins over legacy gain');
-      assertEqual(saved.writes, 0, 'reloading a saved choice does not rewrite it');
+    const repaired = await readVolume();
+    assertEqual(repaired.position, '0.5', 'reload repairs the saved slider position');
+    assertEqual(repaired.legacy, '0.125', 'the two keys represent the same gain');
+    assertEqual(repaired.writes, 1, 'repair writes only the failed key');
+    const saved = await readVolume();
+    assertEqual(saved.state.volume, 0.125, 'the reconciled gain survives reload');
+    assertEqual(saved.writes, 0, 'a reconciled choice does not write again');
+  });
+
+  test('volume migration reconciles quieter values and recovers invalid keys', async page => {
+    for (const [legacy, position, gain, expectedPosition] of [
+      ['0.22', '0.2', 0.2 ** 3, 0.2],
+      ['0.008', '0.6', 0.008, Math.cbrt(0.008)],
+      ['0', '0.6', 0, 0],
+      ['0.5', '0xnot-a-number', 0.5, Math.cbrt(0.5)],
+      ['0.15', '0.8junk', 0.15, Math.cbrt(0.15)],
+      ['bad', '0.5', 0.125, 0.5],
+      ['-1', '2', 0.22, Math.cbrt(0.22)],
+    ]) {
+      await page.evaluate(([legacy, position]) => {
+        localStorage.setItem('complexNoise_volume', legacy);
+        localStorage.setItem('complexNoise_volumeCubicV1', position);
+      }, [legacy, position]);
+      await page.reload({ waitUntil: 'load' });
+      await until(page, () => window.complexNoiseStill, 3000, 'app boots with mismatched volume keys');
+      const restored = await page.evaluate(() => ({
+        gain: window.complexNoiseStill.getAudioState().volume,
+        legacy: Number(localStorage.getItem('complexNoise_volume')),
+        position: Number(localStorage.getItem('complexNoise_volumeCubicV1')),
+      }));
+      assertEqual(restored.gain, gain, `quietest valid gain for ${legacy} and ${position}`);
+      assertEqual(restored.legacy, gain, 'legacy gain is reconciled for rollback');
+      assert(Math.abs(restored.position - expectedPosition) <= Number.EPSILON,
+        'cubic position is reconciled for reload');
+    }
+  });
+
+  test('volume writes keep rollback safe and respect legacy changes from another tab', async page => {
+    const legacy = await page.context().newPage();
+    try {
+      const url = new URL('/legacy-volume-fixture', page.url()).href;
+      await legacy.route(url, route => route.fulfill({ contentType: 'text/html', body: '<title>Legacy volume</title>' }));
+      await legacy.goto(url);
+      const setLegacy = value => legacy.evaluate(value => {
+        localStorage.setItem('complexNoise_volume', String(value));
+      }, value);
+      const readLegacy = () => legacy.evaluate(() => Number(localStorage.getItem('complexNoise_volume')));
+      const setSlider = async position => {
+        await page.locator('#volume').fill(String(position));
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        const gain = await page.evaluate(() => window.complexNoiseStill.getAudioState().volume);
+        assertEqual(await readLegacy(), gain, 'an older build would load the current listening gain');
+        assert(Math.abs(gain - position ** 3) <= Number.EPSILON, 'the gain follows the live slider');
+      };
+      const expectGain = gain => until(page, gain => {
+        return window.complexNoiseStill.getAudioState().volume === gain &&
+          Number(localStorage.getItem('complexNoise_volume')) === gain;
+      }, 3000, 'shared volume was applied and repaired', gain);
+      const reloadWithGain = async gain => {
+        await page.reload({ waitUntil: 'load' });
+        await expectGain(gain);
+      };
+
+      await setSlider(0.5);
+      await setLegacy(0.8);
+      await expectGain(0.125);
+      await reloadWithGain(0.125);
+
+      await setLegacy(0.008);
+      await expectGain(0.008);
+      assertEqual(await page.locator('#volume').inputValue(), '0.2', 'a quieter legacy change updates the slider');
+
+      await setLegacy(0);
+      await expectGain(0);
+      await setLegacy(0.6);
+      await expectGain(0);
+      await reloadWithGain(0);
+
+      await legacy.evaluate(() => {
+        localStorage.setItem('complexNoise_volume', '0.125');
+        localStorage.setItem('complexNoise_volumeCubicV1', '0.5');
+      });
+      await expectGain(0.125);
+      assertEqual(await page.locator('#volume').inputValue(), '0.5', 'a matched pair updates the active tab');
+
+      await setSlider(0.2);
+      await setSlider(0);
+      await reloadWithGain(0);
+    } finally {
+      await legacy.close();
     }
   });
 

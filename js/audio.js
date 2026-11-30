@@ -39,7 +39,7 @@ import {
   EQ_MIN_DB,
   EQ_MAX_DB,
 } from './constants.js';
-import { write, writeThrottled, read, readNumber, readEnum, clamp } from './storage.js';
+import { write, writeThrottled, read, readPersisted, readNumber, readEnum, clamp } from './storage.js';
 import { generateMeasuredNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
@@ -79,6 +79,7 @@ let analyser = null;
 // --- Module-private state (restored from storage) ---
 let currentType = readEnum(STORAGE_KEYS.type, NOISE_TYPES, DEFAULTS.type);
 let { gain: currentVolume, position: currentVolumeSlider } = restoreVolume();
+let volumeSyncId = null;
 let timerHours = normaliseTimerHours(read(STORAGE_KEYS.timer));
 let timerStopAt = normaliseTimerStopAt(read(STORAGE_KEYS.timerStopAt));
 let timerFadeSeconds = normaliseTimerFadeSeconds(read(STORAGE_KEYS.timerFadeSeconds));
@@ -1103,21 +1104,66 @@ function scheduleTypeSwitch() {
   typeSwitchTimerId = setTimeout(replace, TYPE_SWITCH_FADE_OUT * 1000 + 10);
 }
 
-function restoreVolume() {
-  const savedPosition = readNumber(STORAGE_KEYS.volumeSlider, NaN);
-  if (savedPosition >= 0 && savedPosition <= 1) {
-    return { gain: savedPosition ** 3, position: savedPosition };
-  }
+function parseStoredVolume(raw) {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return value >= 0 && value <= 1 ? value : null;
+}
 
-  const legacyGain = readNumber(STORAGE_KEYS.volume, NaN);
-  if (legacyGain >= 0 && legacyGain <= 1) {
-    const position = Math.cbrt(legacyGain);
-    // One write records both the migration and its result. Keep the legacy
-    // value intact so a failed write can be retried on the next load.
-    write(STORAGE_KEYS.volumeSlider, position);
-    return { gain: legacyGain, position };
+function readVolumePair(readValue) {
+  return {
+    gain: parseStoredVolume(readValue(STORAGE_KEYS.volume)),
+    position: parseStoredVolume(readValue(STORAGE_KEYS.volumeSlider)),
+  };
+}
+
+function quieterVolume({ gain, position }) {
+  if (gain === null) return position === null ? null : { gain: position ** 3, position };
+  const fromGain = Math.cbrt(gain);
+  // Treat the direct cube root as the exact migration of the legacy number.
+  // Cubing it back can round up or down by one bit.
+  if (position === null || position === fromGain || gain < position ** 3) {
+    return { gain, position: fromGain };
   }
-  return { gain: DEFAULTS.volume, position: Math.cbrt(DEFAULTS.volume) };
+  return { gain: position ** 3, position };
+}
+
+function repairVolumePair(choice, persisted, local = persisted) {
+  if (choice.gain !== persisted.gain || choice.gain !== local.gain) {
+    write(STORAGE_KEYS.volume, choice.gain);
+  }
+  if (choice.position !== persisted.position || choice.position !== local.position) {
+    write(STORAGE_KEYS.volumeSlider, choice.position);
+  }
+}
+
+function restoreVolume() {
+  const saved = readVolumePair(read);
+  const choice = quieterVolume(saved) ?? { gain: DEFAULTS.volume, position: Math.cbrt(DEFAULTS.volume) };
+  repairVolumePair(choice, saved);
+  return choice;
+}
+
+function syncSharedVolume(event) {
+  if (event.key !== STORAGE_KEYS.volume && event.key !== STORAGE_KEYS.volumeSlider) return;
+  // A new tab writes the two keys together. Read the pair after the native
+  // events arrive, so the first notification cannot lock in an intermediate gain.
+  if (volumeSyncId !== null) return;
+  volumeSyncId = setTimeout(() => {
+    volumeSyncId = null;
+    const persisted = readVolumePair(readPersisted);
+    const incoming = quieterVolume(persisted);
+    if (!incoming) return;
+
+    // A queued or failed local write cannot hide a quieter shared choice.
+    const local = readVolumePair(read);
+    const localChoice = quieterVolume(local);
+    const choice = localChoice && localChoice.gain < incoming.gain ? localChoice : incoming;
+    repairVolumePair(choice, persisted, local);
+    if (choice.gain !== currentVolume || choice.position !== currentVolumeSlider) {
+      setListeningVolume(choice.gain, choice.position);
+    }
+  }, 25);
 }
 
 /**
@@ -1140,9 +1186,14 @@ export function setVolumeSlider(value) {
 }
 
 function applyVolume(gain, position) {
+  writeThrottled(STORAGE_KEYS.volume, gain);
+  writeThrottled(STORAGE_KEYS.volumeSlider, position);
+  setListeningVolume(gain, position);
+}
+
+function setListeningVolume(gain, position) {
   currentVolume = gain;
   currentVolumeSlider = position;
-  writeThrottled(STORAGE_KEYS.volumeSlider, position);
   updateListeningGain(VOLUME_SMOOTH_S);
   emit();
 }
@@ -1495,6 +1546,7 @@ document.addEventListener('visibilitychange', () => {
   else syncTimerPreview();
 });
 window.addEventListener('pageshow', handlePageReturn);
+window.addEventListener('storage', syncSharedVolume);
 // Chromium lifecycle events are optional hints. Hiding or freezing the page
 // never proactively suspends a context that can continue playing.
 if ('onfreeze' in document) {

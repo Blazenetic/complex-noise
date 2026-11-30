@@ -164,6 +164,18 @@ export function registerPlaybackCases(test) {
     assertEqual(after.mini, after.primary, 'mini status follows the same snapshot');
   });
 
+  test('invalid stored volume uses the soft default and valid values survive reload', async page => {
+    for (const [stored, expected] of [
+      ['22', 0.22], ['1.5', 0.22], ['-3', 0.22], ['abc', 0.22], ['0', 0], ['0.73', 0.73], ['1', 1],
+    ]) {
+      await page.evaluate(value => localStorage.setItem('complexNoise_volume', value), stored);
+      await page.reload({ waitUntil: 'load' });
+      await until(page, 'window.complexNoiseStill', 3000, 'app boots after volume restore');
+      assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
+        expected, `stored volume ${stored}`);
+    }
+  });
+
   test('audio recovery resumes the existing loop after context suspension', async page => {
     await clickPlay(page);
     const remaining = await page.evaluate(async () => {
@@ -390,6 +402,63 @@ export function registerWakeLockAndTimerCases(test) {
     await page.evaluate(() => window.__wake.resolve());
     await until(page, 'window.__wake.released === 1', 3000,
       'a wake lock granted after playback stopped must be released, not stranded');
+  });
+
+  test('sleep timer restore and setter enforce the slider range and scheduler limit', async page => {
+    for (const [stored, expected] of [
+      ['1e300', 10], ['700', 10], ['596.6', 10], ['Infinity', 0], ['-2', 0], ['1.26', 1.5], ['10', 10],
+    ]) {
+      await page.evaluate(value => localStorage.setItem('complexNoise_timer', value), stored);
+      await page.reload({ waitUntil: 'load' });
+      await until(page, 'window.complexNoiseStill', 3000, 'app boots after timer restore');
+      const restored = await page.evaluate(() => ({
+        hours: window.complexNoiseStill.getAudioState().timerHours,
+        slider: Number(document.getElementById('timer').value),
+      }));
+      assertEqual(restored.hours, expected, `stored timer ${stored}`);
+      assertEqual(restored.slider, expected, `slider matches restored timer ${stored}`);
+    }
+
+    await page.evaluate(() => {
+      window.__timerDelays = [];
+      const set = window.setTimeout;
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms >= 1e6) window.__timerDelays.push(ms);
+        return set(fn, ms, ...args);
+      };
+    });
+    await clickPlay(page);
+    await until(page, 'window.complexNoiseStill.getIsPlaying()', 3000, 'playback starts');
+    const values = await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      const [initialDelay] = window.__timerDelays;
+      window.__timerDelays.length = 0;
+      const now = Date.now;
+      try {
+        Date.now = () => now() - 3e9;
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        Date.now = now;
+      }
+      audio.setTimerHours(Infinity);
+      const disabled = { hours: audio.getTimerHours(), remaining: audio.getTimerRemainingMs(),
+        slider: document.getElementById('timer').value };
+      window.dispatchEvent(new Event('pagehide'));
+      const storedOff = localStorage.getItem('complexNoise_timer');
+      audio.setTimerHours('1.26');
+      window.dispatchEvent(new Event('pagehide'));
+      return { initialDelay, disabled, storedOff, hours: audio.getTimerHours(),
+        storedRounded: localStorage.getItem('complexNoise_timer'), delays: window.__timerDelays };
+    });
+    assertEqual(values.disabled.hours, 0, 'non-finite setter input turns timer off');
+    assertEqual(values.disabled.remaining, 0, 'non-finite input clears the deadline');
+    assertEqual(values.disabled.slider, '0', 'timer slider shows off');
+    assertEqual(values.storedOff, '0', 'non-finite input persists the off value');
+    assertEqual(values.hours, 1.5, 'setter rounds to the nearest half-hour');
+    assertEqual(values.storedRounded, '1.5', 'rounded value is persisted');
+    assertEqual(values.initialDelay, 36000000, 'ten hours arms a 36 million ms timeout');
+    assertEqual(values.delays.join(','), '2147483647,5400000',
+      'timer delays stay in range even when the system clock moves backwards');
   });
 
   test('the sleep timer fires on its deadline, not on its setTimeout', async page => {

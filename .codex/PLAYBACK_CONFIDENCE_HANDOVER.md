@@ -85,11 +85,19 @@ cutout investigation remains in `docs/audio-reliability.md`; sound is unchanged.
 
 ## Current gate and next safe action
 
-The implementation/review gate is satisfied; user review and merge decisions
-remain. Read `AGENTS.md`, the project skill and `docs/agent-operations.md`, then
-fetch and inspect current Git/PR states before continuing. Review #54, #55 and
-#56 against their actual bases and heads. CI watches are used only while final
-checks settle and removed before final handback; do not assume ongoing monitoring.
+Superseded as the current work pointer by
+[Project review and proposed next campaign](PROJECT_REVIEW_2026-11-13.md).
+The user subsequently approved all three campaign merges; #54, #55 and #56
+merged in that order. Main is now `f023719676538c0ffc17e0e8abb6668a92570ca0`,
+synced to origin with no divergence. Parent validation on that merge passed
+lint, 11 lifecycle tests and 45 Chromium tests (15.2 s browser run).
 
-Any later merge, rebase, deployment, device investigation or product campaign
-needs authority for that action. Keep main clean and preserve the old worktrees.
+The preceding open-PR and user-review statements describe the preparation
+checkpoint. They are historical; no campaign PR remains open. All watches and
+worker assignments have ended. Existing worktrees remain preserved.
+
+The deep review found remaining pre-existing gaps; read the linked record for
+reproductions, proposed units and acceptance criteria. The current user request
+authorises review/planning, not implementation of that proposed campaign.
+Only the two planning/handover files are intentionally uncommitted. Further
+commits, publication, implementation or deployment need authority for the action.

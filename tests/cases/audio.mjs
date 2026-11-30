@@ -255,6 +255,84 @@ export function registerPlaybackCases(test) {
     }
   });
 
+  test('EQ boosts keep the real offline playback graph below full scale', async page => {
+    const cases = await page.evaluate(async () => {
+      const { NOISE_TYPES } = await import('/js/constants.js');
+      const results = [];
+      for (const [type, gains, requestedVolume = 0.5] of [
+        ['brown', [0, 0, 0]],
+        ['brown', [0, 0, 0], 1],
+        ['brown', [-12, -6, 0]],
+        ...NOISE_TYPES.flatMap(type => [[type, [12, 0, 0]], [type, [12, 12, 12]]]),
+      ]) {
+        const sampleRate = 48000;
+        const context = new OfflineAudioContext(1, 12 * sampleRate, sampleRate);
+        const createGain = context.createGain.bind(context);
+        const gainNodes = [];
+        context.createGain = () => {
+          const node = createGain();
+          gainNodes.push(node);
+          return node;
+        };
+        const createWaveShaper = context.createWaveShaper.bind(context);
+        let ceiling;
+        context.createWaveShaper = () => (ceiling = createWaveShaper());
+        const audio = await import(`/js/audio.js?offline=${results.length}`);
+        audio.setTimerHours(0);
+        audio.setType(type);
+        audio.setVolume(requestedVolume);
+        audio.setStillEqLow(gains[0]);
+        audio.setStillEqMid(gains[1]);
+        audio.setStillEqHigh(gains[2]);
+
+        // Build the product graph before the offline clock starts. The offline
+        // context has no real-time resume step and remains paused until rendering.
+        const originalContext = window.AudioContext;
+        window.AudioContext = function () { return context; };
+        Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
+        const random = Math.random;
+        let seed = 1;
+        Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+        try {
+          await audio.play();
+        } finally {
+          Math.random = random;
+          window.AudioContext = originalContext;
+          delete context.state;
+        }
+
+        const samples = (await context.startRendering()).getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+        const curve = ceiling.curve;
+        const midpoint = (curve.length - 1) / 2;
+        results.push({
+          type, gains, requestedVolume, peak,
+          volume: gainNodes[0].gain.value,
+          oversample: ceiling.oversample,
+          linearPoint: curve[midpoint + midpoint / 2],
+          endpoints: [curve[0], curve[curve.length - 1]],
+        });
+        audio.stop(false);
+      }
+      return results;
+    });
+    for (const { type, gains, requestedVolume, peak, volume, oversample, linearPoint, endpoints } of cases) {
+      const label = `${type} EQ ${gains.join('/')} at volume ${requestedVolume}`;
+      assert(peak > 0 && peak <= 0.900001, `${label} has an invalid peak of ${peak}`);
+      if (requestedVolume === 1) assert(peak > 0.8, `${label} should exercise the knee`);
+      assertEqual(oversample, 'none', `${label} shaper oversampling`);
+      assertEqual(linearPoint, 0.5, `${label} stays linear below the knee`);
+      assert(endpoints.every(value => Math.abs(Math.abs(value) - 0.9) < 0.000001),
+        `${label} should have a soft ceiling of ±0.9`);
+      if (gains.some(gain => gain > 0)) {
+        assert(volume > 0 && volume < 0.5, `${label} should reserve headroom`);
+      } else {
+        assertEqual(volume, requestedVolume, `${label} should use unity trim`);
+      }
+    }
+  });
+
   test('every colour is level-matched, has headroom, and loops without a seam', async page => {
     // Three separate regressions live here, all of them things you only notice
     // hours in, which is exactly when this app is being used:

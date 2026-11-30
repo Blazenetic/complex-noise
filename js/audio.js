@@ -1,7 +1,7 @@
 /**
  * Audio engine for Complex Noise.
  *
- * Graph: source → Still EQ (3× BiquadFilter) → Analyser → Gain → destination
+ * Graph: source → Still EQ (3× BiquadFilter) → Analyser → volume gain → envelope gain → soft ceiling → destination
  *
  * Responsibilities:
  * - Create / resume AudioContext
@@ -39,7 +39,21 @@ import { generateNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
 let audioCtx = null;
-let gainNode = null;
+let volumeGain = null;
+let envelopeGain = null;
+let shaper = null;
+let eqResponse = null;
+let eqTrim = 1;
+let envelope = null;
+
+const VOLUME_SMOOTH_S = 0.02;
+const EQ_SMOOTH_S = 0.04;
+const EQ_HEADROOM = 10 ** (-1 / 20);
+const EQ_FILTERS = [
+  ['lowshelf', 220],
+  ['peaking', 1000, 0.85],
+  ['highshelf', 3500],
+];
 let sourceNode = null;
 let sourceType = null;
 let stillEqLowNode = null;
@@ -226,57 +240,99 @@ function disconnectNodes(...nodes) {
   }
 }
 
+function createEqResponse(sampleRate, filters) {
+  const nyquist = sampleRate / 2;
+  const frequencies = Float32Array.from({ length: 256 }, (_, i) =>
+    i === 0 ? 0 : 20 * (nyquist / 20) ** ((i - 1) / 254));
+  frequencies[frequencies.length - 1] = nyquist;
+  return {
+    filters, frequencies,
+    magnitudes: filters.map(() => new Float32Array(frequencies.length)),
+    phase: new Float32Array(frequencies.length),
+  };
+}
+
+function getEqTrim({ filters, frequencies, magnitudes, phase }, gains) {
+  // The shadow filters give the target response while the live EQ is settling.
+  filters.forEach((filter, i) => { filter.gain.value = gains[i]; });
+  if (gains.every(gain => gain <= 0)) return 1;
+  filters.forEach((filter, i) => filter.getFrequencyResponse(frequencies, magnitudes[i], phase));
+  const [low, mid, high] = magnitudes;
+  let peak = 1;
+  for (let i = 0; i < frequencies.length; i++) {
+    peak = Math.max(peak, low[i] * mid[i] * high[i]);
+  }
+  return peak > 1 ? EQ_HEADROOM / peak : 1;
+}
+
+function softCeilingCurve() {
+  return Float32Array.from({ length: 2049 }, (_, i) => {
+    const input = i / 1024 - 1;
+    const excess = Math.max(0, Math.abs(input) - 0.8);
+    return input - Math.sign(input) * excess ** 2 / 0.4;
+  });
+}
+
 function buildAudioGraph() {
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor) throw new Error('Web Audio API is not available in this browser');
   // Sleep playback values glitch resistance and power use over instrument-
   // style response latency. This is a browser hint, not a dropout guarantee.
   const context = new Ctor({ latencyHint: 'playback' });
-  let low, mid, high, meter, gain;
+  const nodes = [];
+  const gains = [stillEqLow, stillEqMid, stillEqHigh];
+  const makeFilters = (shadow = false) => EQ_FILTERS.map(([type, frequency, q], i) => {
+    const filter = context.createBiquadFilter();
+    nodes.push(filter);
+    filter.type = type;
+    filter.frequency.value = frequency;
+    if (q !== undefined) filter.Q.value = q;
+    if (shadow) filter.gain.value = gains[i];
+    else filter.gain.setValueAtTime(gains[i], 0);
+    return filter;
+  });
+
+  let live, response, trim, meter, volume, transport, ceiling;
   try {
-    low = context.createBiquadFilter();
-    low.type = 'lowshelf';
-    low.frequency.value = 220;
-    low.gain.value = stillEqLow;
-
-    mid = context.createBiquadFilter();
-    mid.type = 'peaking';
-    mid.frequency.value = 1000;
-    mid.Q.value = 0.85;
-    mid.gain.value = stillEqMid;
-
-    high = context.createBiquadFilter();
-    high.type = 'highshelf';
-    high.frequency.value = 3500;
-    high.gain.value = stillEqHigh;
-
-    // Meter the filtered noise before applying the listening volume.
+    live = makeFilters();
+    // Meter the filtered noise before the listening controls.
     meter = context.createAnalyser();
+    nodes.push(meter);
     meter.fftSize = 256;
     meter.smoothingTimeConstant = 0.82;
     meter.minDecibels = -90;
     meter.maxDecibels = -10;
 
-    gain = context.createGain();
-    gain.gain.value = 0;
+    volume = context.createGain();
+    nodes.push(volume);
+    transport = context.createGain();
+    nodes.push(transport);
+    ceiling = context.createWaveShaper();
+    nodes.push(ceiling);
+    ceiling.curve = softCeilingCurve();
+    ceiling.oversample = 'none';
 
-    low.connect(mid);
-    mid.connect(high);
-    high.connect(meter);
-    meter.connect(gain);
-    gain.connect(context.destination);
+    response = createEqResponse(context.sampleRate, makeFilters(true));
+    trim = getEqTrim(response, gains);
+    volume.gain.setValueAtTime(currentVolume * trim, 0);
+    transport.gain.setValueAtTime(0, 0);
+    const chain = [...live, meter, volume, transport, ceiling, context.destination];
+    for (let i = 1; i < chain.length; i++) chain[i - 1].connect(chain[i]);
     context.addEventListener('statechange', handleContextState);
   } catch (err) {
-    disconnectNodes(low, mid, high, meter, gain);
+    disconnectNodes(...nodes);
     try { context.close().catch(() => {}); } catch (closeError) { /* retain the setup error */ }
     throw err;
   }
 
-  stillEqLowNode = low;
-  stillEqMidNode = mid;
-  stillEqHighNode = high;
+  [stillEqLowNode, stillEqMidNode, stillEqHighNode] = live;
   analyser = meter;
-  gainNode = gain;
+  volumeGain = volume;
+  envelopeGain = transport;
+  shaper = ceiling;
+  eqResponse = response;
+  eqTrim = trim;
+  envelope = { from: 0, to: 0, start: 0, end: 0 };
   audioCtx = context;
   recordPlaybackEvent('context-created');
 }
@@ -288,9 +344,11 @@ function buildAudioGraph() {
 async function ensureAudio() {
   if (audioCtx?.state === 'closed') {
     audioCtx.removeEventListener('statechange', handleContextState);
-    disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser, gainNode);
+    disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser,
+      volumeGain, envelopeGain, shaper, ...eqResponse.filters);
     if (resumingContext === audioCtx) resumingContext = null;
-    audioCtx = gainNode = analyser = stillEqLowNode = stillEqMidNode = stillEqHighNode = null;
+    audioCtx = analyser = stillEqLowNode = stillEqMidNode = stillEqHighNode = null;
+    volumeGain = envelopeGain = shaper = eqResponse = envelope = null;
   }
   if (!audioCtx) buildAudioGraph();
   const context = audioCtx;
@@ -298,6 +356,27 @@ async function ensureAudio() {
     await context.resume();
   }
   if (context.state === 'closed') throw new Error('Audio context closed before playback');
+}
+
+function envelopeValueAt(time) {
+  const { from, to, start, end } = envelope;
+  if (time >= end) return to;
+  return from + (to - from) * clamp((time - start) / (end - start), 0, 1);
+}
+
+function rampEnvelope(to, duration, startValue) {
+  const start = audioCtx.currentTime;
+  const gain = envelopeGain.gain;
+  // The AudioParam getter can lag the render clock. Use the model for both paths.
+  const from = duration === 0 ? to : (startValue ?? envelopeValueAt(start));
+  if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(start);
+  else gain.cancelScheduledValues(start);
+  gain.setValueAtTime(from, start);
+  const end = start + duration;
+  envelope = { from, to: from, start, end: start };
+  if (duration > 0) gain.linearRampToValueAtTime(to, end);
+  envelope.to = to;
+  envelope.end = end;
 }
 
 /** Tear down the current source node immediately. */
@@ -404,12 +483,11 @@ export async function play() {
   if (request !== playRequest || finishExpiredStart()) return;
 
   try {
+    rampEnvelope(0, 0);
     startSource();
     if (finishExpiredStart()) return;
-    const now = audioCtx.currentTime;
-    gainNode.gain.cancelScheduledValues(now);
-    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-    gainNode.gain.linearRampToValueAtTime(currentVolume, now + FADE_TIME);
+    // A fresh source always starts from silence, including after a rapid restart.
+    rampEnvelope(1, FADE_TIME, 0);
   } catch (err) {
     disposeSource(sourceNode);
     sourceNode = null;
@@ -453,12 +531,9 @@ export function stop(fade = true, endStatus = 'Paused') {
 
   cancelPendingTypeSwitch();
   cancelPendingFadeOut();
-  const now = audioCtx.currentTime;
 
   if (fade) {
-    gainNode.gain.cancelScheduledValues(now);
-    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-    gainNode.gain.linearRampToValueAtTime(0, now + FADE_TIME);
+    rampEnvelope(0, FADE_TIME);
 
     // Hand the node to `fadingSourceNode` so a play() during the fade can
     // dispose it explicitly instead of this timeout tearing down the new one.
@@ -472,7 +547,7 @@ export function stop(fade = true, endStatus = 'Paused') {
   } else {
     disposeSource(sourceNode);
     sourceNode = null;
-    gainNode.gain.value = 0;
+    if (audioCtx.state !== 'closed') rampEnvelope(0, 0);
   }
 
   isPlaying = false;
@@ -504,17 +579,19 @@ export function setType(type) {
     return;
   }
 
-  const now = audioCtx.currentTime;
-  gainNode.gain.cancelScheduledValues(now);
-  gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-  gainNode.gain.linearRampToValueAtTime(0, now + TYPE_SWITCH_FADE_OUT);
-
-  typeSwitchTimerId = setTimeout(() => {
+  rampEnvelope(0, TYPE_SWITCH_FADE_OUT);
+  const dipEndsAt = envelope.end;
+  const replace = () => {
     typeSwitchTimerId = null;
-    // The user may have paused during the 160 ms dip.
     if (!isPlaying) return;
     checkTimerDeadline();
     if (!isPlaying) return;
+    // The timer can fire before the audio clock reaches the end of the dip.
+    const remaining = dipEndsAt - audioCtx.currentTime;
+    if (audioCtx.state === 'running' && remaining > 0) {
+      typeSwitchTimerId = setTimeout(replace, Math.ceil(remaining * 1000));
+      return;
+    }
     try {
       startSource();
     } catch (err) {
@@ -524,21 +601,17 @@ export function setType(type) {
       currentType = sourceType;
       switchFailed = true;
       write(STORAGE_KEYS.type, currentType);
-      const now = audioCtx.currentTime;
-      gainNode.gain.cancelScheduledValues(now);
-      gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-      gainNode.gain.linearRampToValueAtTime(currentVolume, now + TYPE_SWITCH_FADE_IN);
+      rampEnvelope(1, TYPE_SWITCH_FADE_IN);
       setStatus(playingStatus());
       return;
     }
     checkTimerDeadline();
     if (!isPlaying) return;
-    gainNode.gain.linearRampToValueAtTime(
-      currentVolume,
-      audioCtx.currentTime + TYPE_SWITCH_FADE_IN,
-    );
+    // Buffer generation can take longer than the fade-in itself.
+    rampEnvelope(1, TYPE_SWITCH_FADE_IN, 0);
     setStatus(playingStatus());
-  }, TYPE_SWITCH_FADE_OUT * 1000 + 10);
+  };
+  typeSwitchTimerId = setTimeout(replace, TYPE_SWITCH_FADE_OUT * 1000 + 10);
 
   emit();
 }
@@ -548,18 +621,13 @@ function normaliseVolume(value) {
 }
 
 /**
- * Set master volume. Persists and ramps if playing.
+ * Set listening volume and persist the choice.
  * @param {number} v 0–1
  */
 export function setVolume(v) {
   currentVolume = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
   writeThrottled(STORAGE_KEYS.volume, currentVolume);
-  if (isPlaying && gainNode) {
-    const now = audioCtx.currentTime;
-    gainNode.gain.cancelScheduledValues(now);
-    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-    gainNode.gain.linearRampToValueAtTime(currentVolume, now + 0.05);
-  }
+  if (volumeGain) smoothParam(volumeGain.gain, currentVolume * eqTrim, VOLUME_SMOOTH_S);
   emit();
 }
 
@@ -567,26 +635,41 @@ export function setVolume(v) {
 // Still EQ
 // ----------------------------------------------------------
 
+function smoothParam(param, value, timeConstant) {
+  const now = audioCtx.currentTime;
+  if (audioCtx.state === 'running') param.setTargetAtTime(value, now, timeConstant);
+  else if (audioCtx.state !== 'closed') param.setValueAtTime(value, now);
+}
+
+function updateEqTrim() {
+  if (!eqResponse || audioCtx.state === 'closed') return;
+  eqTrim = getEqTrim(eqResponse, [stillEqLow, stillEqMid, stillEqHigh]);
+  smoothParam(volumeGain.gain, currentVolume * eqTrim, EQ_SMOOTH_S);
+}
+
 function setEqBand(node, key, v) {
   const gain = clampEq(v);
   writeThrottled(key, gain);
-  if (node) node.gain.value = gain;
+  if (node) smoothParam(node.gain, gain, EQ_SMOOTH_S);
   return gain;
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqLow(v) {
   stillEqLow = setEqBand(stillEqLowNode, STORAGE_KEYS.stillEqLow, v);
+  updateEqTrim();
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqMid(v) {
   stillEqMid = setEqBand(stillEqMidNode, STORAGE_KEYS.stillEqMid, v);
+  updateEqTrim();
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqHigh(v) {
   stillEqHigh = setEqBand(stillEqHighNode, STORAGE_KEYS.stillEqHigh, v);
+  updateEqTrim();
 }
 
 // ----------------------------------------------------------

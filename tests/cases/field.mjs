@@ -217,10 +217,16 @@ export function registerFieldCases(test) {
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes),
       largeBytes, 'the smaller viewport must reuse the retained capacity');
 
-    await page.click('#uiChromeToggle');
-    if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
-      await page.click('#nerdFoldBtn');
-    }
+    // The HUD starts folded at the harness's phone width. Restore and expand
+    // through the state owners so this check doesn't depend on pointer hit
+    // testing while the resized chrome and floating button are settling.
+    await page.evaluate(async () => {
+      const chrome = await import('/js/ui-chrome.js');
+      const field = await import('/js/still-field.js');
+      chrome.setHidden(false);
+      field.setNerdFolded(false);
+    });
+    assert(await page.locator('#nerdBuffers').isVisible(), 'restore must reveal the Live Buffers row');
     await until(page, () => document.getElementById('nerdBuffers').textContent.includes('edge text'),
       5000, 'the live Buffers row omitted the retained edge tables');
   });

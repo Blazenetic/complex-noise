@@ -237,6 +237,69 @@ export function registerMobileCases(test) {
       'restoring controls puts Stats back into the flow');
   });
 
+  test('mobile document scroll remeasures the Still Field keep-outs', async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const initialTop = await page.locator('main').evaluate(async el => {
+      // Drain the resize measurement before observing the next measurement.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const measure = el.getBoundingClientRect.bind(el);
+      el.getBoundingClientRect = () => {
+        const rect = measure();
+        window.lastKeepOutTop = rect.top;
+        return rect;
+      };
+      return measure().top;
+    });
+    await page.mouse.move(380, 700);
+    await page.mouse.wheel(0, 400);
+    await until(page, () => window.scrollY > 0 && Number.isFinite(window.lastKeepOutTop), 3000,
+      'wheel input must scroll the document and trigger a keep-out measurement');
+    const { measuredTop, y, bodyY } = await page.evaluate(() => ({
+      measuredTop: window.lastKeepOutTop, y: window.scrollY, bodyY: document.body.scrollTop,
+    }));
+    assertEqual(bodyY, 0, 'body must have no independent scroll offset');
+    assertEqual(measuredTop, initialTop - y, 'keep-outs must reflect the new viewport position');
+  });
+
+  test('mobile immersion locks document scroll and restores the reading position', async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#nerdFoldBtn');
+    const readingPosition = () => page.evaluate(() => {
+      const footer = document.querySelector('footer').getBoundingClientRect();
+      return { y: window.scrollY, width: document.documentElement.clientWidth, footer: footer.bottom };
+    });
+    // Enter from the bottom, where taking expanded Stats out of the flow
+    // would otherwise clamp the document's scroll offset.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const before = await readingPosition();
+    assert(before.y > 0, 'the document must be scrolled');
+    await page.locator('#uiChromeMinimise').evaluate(el => {
+      el.focus({ preventScroll: true });
+      el.click();
+    });
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeToggle',
+      'immersion must focus Show controls without scrolling to it');
+    assertEqual(await page.locator('main').evaluate(el => getComputedStyle(el).visibility), 'hidden',
+      'controls must hide before floating Stats shifts their position');
+    await page.mouse.move(380, 700);
+    await page.mouse.wheel(0, -400);
+    const view = page.locator('#nerdViewLive');
+    const box = await view.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 180);
+    await until(page, () => document.getElementById('nerdViewLive').scrollTop > 0, 3000,
+      'expanded Stats must still scroll internally in immersion');
+    const hidden = await readingPosition();
+    assertEqual(hidden.y, before.y, 'immersion must keep the document scroll offset');
+    assertEqual(hidden.width, before.width, 'scroll locking must preserve the layout width');
+    await page.keyboard.press('Escape');
+    const restored = await readingPosition();
+    assertEqual(restored.y, before.y, 'restoring must return to the same scroll offset');
+    assertEqual(restored.footer, before.footer, 'restoring must return to the same content position');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeMinimise',
+      'Escape must restore focus to Minimise without moving the page');
+  });
+
   test('immersion focus follows the visible controls across repeated transitions', async page => {
     assertEqual(await page.locator('.minimised-chrome').evaluate(el => el.inert), true,
       'invisible mini player must be inert at boot');

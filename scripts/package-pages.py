@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 from urllib.parse import unquote, urljoin, urlsplit
 
 
@@ -129,6 +130,9 @@ def package(source, site):
             raise ValueError(f"Pages artifacts cannot contain symlinks: {path.relative_to(site)}")
 
     validate(site)
+    if (site / "sw.js").is_file():
+        version_check = Path(__file__).with_name("sw-version.mjs")
+        subprocess.run(["node", str(version_check), "--check", "--root", str(site)], check=True)
     files = [path for path in site.rglob("*") if path.is_file()]
     size = sum(path.stat().st_size for path in files)
     print(f"Validated {len(files)} Pages files ({size:,} bytes) in {site}")
@@ -148,5 +152,5 @@ if __name__ == "__main__":
             package(args.source.resolve(), args.site.resolve())
         else:
             parser.error("provide source and site, or a --compare response")
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

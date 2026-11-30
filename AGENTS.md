@@ -105,6 +105,9 @@ deliberately, update the test in the same commit and say so.
   cleanup. A timeout ends the entire runner because a wedged Playwright call
   can block cleanup of the shared browser. `--headed` disables this limit
   for debugging.
+- **Browser cases block service workers by default** so request routes can
+  intercept reloads. Offline cases opt in with `{ allowServiceWorkers: true }`
+  and use `?sw=1` on localhost.
 
 - **Prefer `until(page, fn, ms, message)` to `page.waitForTimeout`.** Polling for
   a condition with a deadline is strictly stronger than sleeping and then

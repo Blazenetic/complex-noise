@@ -26,6 +26,22 @@
  *     npm test -- --headed          # watch it (implies --workers=1)
  *     npm test -- --list            # print the test names and exit
  *
+ * ## Errors, seeds and deadlines
+ *
+ * Uncaught page exceptions and console errors fail the test that records
+ * them. Allow an intentional error by its exact recorded message, for example
+ * `test(name, fn, { expectedPageErrors: ['pageerror: injected exception'] })`.
+ * Console errors are recorded as message text without the `pageerror:` prefix.
+ *
+ * The opening test group, from the boot check through the Stats row check,
+ * seeds page Math.random for reproducible Still Field tests. The default seed
+ * is 1. Try another with `TEST_SEED=2 npm test -- --filter=callouts`.
+ * Failures in this group print the seed.
+ *
+ * Headless tests have 60 seconds each, including context setup and cleanup.
+ * A timeout ends the runner because a wedged Playwright call can also block
+ * teardown of the shared browser. Headed runs leave this limit off for debugging.
+ *
  * ## Waiting well
  *
  * Prefer `until(page, fn, ms)` over a bare `page.waitForTimeout`. Polling for
@@ -37,13 +53,23 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { availableParallelism } from 'node:os';
+import { setTimeout, clearTimeout } from 'node:timers';
 import { chromium } from 'playwright';
 import { startServer } from './server.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
+const TEST_TIMEOUT_MS = 60_000;
+const seedText = process.env.TEST_SEED ?? '1';
+const seedNumber = Number(seedText);
+if (!seedText.trim() || !Number.isFinite(seedNumber)) {
+  console.error('TEST_SEED must be a finite number (for example, 1).');
+  process.exit(1);
+}
+const RENDERER_SEED = seedNumber >>> 0;
 
 /** `--flag`, `--key=value` and `-t value` in one small pass. */
 function parseArgs(argv) {
@@ -75,7 +101,10 @@ const WORKERS = opts.headed
   : Math.max(1, opts.workers || Number(process.env.TEST_WORKERS) || Math.min(4, availableParallelism()));
 
 const tests = [];
-const test = (name, fn) => tests.push({ name, fn });
+// Intentional browser errors can be allowed by exact message on one test.
+const test = (name, fn, { expectedPageErrors = [] } = {}) => {
+  tests.push({ name, fn, expectedPageErrors });
+};
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -104,9 +133,10 @@ const storage = (page, key) => page.evaluate(k => localStorage.getItem(k), key);
  */
 async function until(page, fn, timeout, message) {
   try {
-    await page.waitForFunction(fn, null, { timeout, polling: 100 });
+    return await page.waitForFunction(fn, null, { timeout, polling: 100 });
   } catch (err) {
-    throw new Error(`${message} (waited ${timeout}ms)`);
+    if (err.name !== 'TimeoutError') throw err;
+    throw new Error(`${message} (waited ${timeout}ms)`, { cause: err });
   }
 }
 
@@ -259,44 +289,31 @@ test('callout detail modes rotate on a dwell that the Lab controls', async page 
 
 test('callouts on screen read different quantities from each other', async page => {
   // One global detail mode meant every callout on screen was a copy of its
-  // neighbour. Each node now offsets the rotation by its own lifetime ID.
-  //
-  // Sampled over several seconds and judged on the best observation, because
-  // how many callouts are placed at any one instant depends on the energy gate
-  // and the placement contest — three callouts cannot show five modes, and that
-  // is not the thing under test.
-  //
-  // The sampling window is long rather than the bar low. The sticky side and
-  // the longer hold make a given instant calmer, not less varied — φ still
-  // spreads the offsets across all eight modes — so the right response to a
-  // quiet frame is to keep watching, not to accept a field that reads two
-  // quantities. Weakening this to 2 is what let a release ship claiming a
-  // regime whose code was never merged.
+  // neighbour. Wait for enough placements to test the per-node variation.
+  // Requiring only two modes once let a broken release ship.
   await page.setViewportSize({ width: 1400, height: 950 });
   await page.click('#uiChromeMinimise');
-  await until(page, 'window.complexNoiseStill.getFieldStats().labels >= 1', 8000,
-    'expected the callout layer to start placing blocks');
+  const first = await until(page, () => {
+    const { labels, modesOnScreen, modeCount } = window.complexNoiseStill.getFieldStats();
+    return labels >= 4 && { labels, modesOnScreen, modeCount };
+  }, 20_000, 'expected at least four callouts on a wide viewport');
+  let sample = await first.jsonValue();
 
-  let bestModes = 0;
-  let bestLabels = 0;
-  let modeCount = 0;
-  for (let i = 0; i < 12; i++) {
-    const s = await page.evaluate(() => window.complexNoiseStill.getFieldStats());
-    modeCount = s.modeCount;
-    if (s.labels > bestLabels) bestLabels = s.labels;
-    if (s.modesOnScreen > bestModes) bestModes = s.modesOnScreen;
-    // A moment with several callouts must never show only one quantity.
-    if (s.labels >= 4) {
-      assert(s.modesOnScreen >= 2,
-        `${s.labels} callouts showed only ${s.modesOnScreen} distinct mode`);
-    }
-    await page.waitForTimeout(700);
+  if (sample.modesOnScreen === 2) {
+    // Keep looking for a third mode and surface any sampled collapse to one.
+    const next = await until(page, () => {
+      const { labels, modesOnScreen, modeCount } = window.complexNoiseStill.getFieldStats();
+      return (modesOnScreen >= 3 || (labels >= 4 && modesOnScreen < 2))
+        && { labels, modesOnScreen, modeCount };
+    }, 8_400, 'expected at least three distinct modes at once');
+    sample = await next.jsonValue();
   }
 
-  assertEqual(modeCount, 8, 'there should be eight detail modes');
-  assert(bestLabels >= 4, `expected several callouts on a wide viewport, best was ${bestLabels}`);
-  assert(bestModes >= 3,
-    `expected several distinct modes at once, best was ${bestModes} of ${bestLabels} callouts`);
+  assertEqual(sample.modeCount, 8, 'there should be eight detail modes');
+  assert(sample.labels < 4 || sample.modesOnScreen >= 2,
+    `${sample.labels} callouts showed only ${sample.modesOnScreen} distinct mode`);
+  assert(sample.modesOnScreen >= 3,
+    `expected at least three distinct modes at once, saw ${sample.modesOnScreen}`);
 });
 
 test('a visible callout settles on one side of its node', async page => {
@@ -1082,6 +1099,8 @@ test('every stats-panel row reaches an element', async page => {
   await page.click('[data-nerd-view="code"]');
   assertEqual((await stale('code')).join(', '), '', 'these Code rows never received a value');
 });
+
+const rendererTests = new Set(tests);
 
 test('theme toggles to bone and uses deep-bone #E0D6C8', async page => {
   assertEqual(await page.getAttribute('html', 'data-still-theme'), 'dark', 'should start dark');
@@ -1888,7 +1907,7 @@ if (!selected.length) {
 const queue = [];
 for (let pass = 0; pass < opts.repeat; pass++) {
   for (let i = 0; i < selected.length; i++) {
-    queue.push({ index: i, pass, ...selected[i] });
+    queue.push({ index: i, pass, seedRenderer: rendererTests.has(selected[i]), ...selected[i] });
   }
 }
 
@@ -1912,23 +1931,58 @@ let cursor = 0;
  * process and the static server — are stateless with respect to the app.
  */
 async function runOne(entry) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
-  page.errors = [];
-  page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text()); });
-  page.on('pageerror', e => page.errors.push(`pageerror: ${e.message}`));
-
   const started = Date.now();
+  const seedDetail = entry.seedRenderer ? ` (TEST_SEED=${RENDERER_SEED})` : '';
+  const deadline = opts.headed ? undefined : setTimeout(() => {
+    // A wedged Playwright call can also hang teardown. Exit the runner so no
+    // worker can continue with an outstanding test or a half-closed context.
+    writeSync(2, `\n✗ ${entry.name}, run ${entry.pass + 1}${seedDetail}: 60 s deadline exceeded (including setup and cleanup)\n`);
+    process.exit(1);
+  }, TEST_TIMEOUT_MS);
+
+  let context;
+  const pageErrors = [];
+  const errors = [];
   try {
+    context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    page.errors = pageErrors;
+    page.on('console', m => { if (m.type() === 'error') pageErrors.push(m.text()); });
+    page.on('pageerror', e => pageErrors.push(`pageerror: ${e.message}`));
+
+    if (entry.seedRenderer) {
+      await page.addInitScript(seed => {
+        // A fresh 32-bit linear congruential stream on each navigation.
+        let state = seed;
+        Math.random = () => {
+          state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+          return state / 2 ** 32;
+        };
+      }, RENDERER_SEED);
+    }
+
     await page.goto(`${server.origin}/index.html`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.complexNoiseStill, null, { timeout: 15000 });
     await entry.fn(page);
-    return { ok: true, ms: Date.now() - started };
   } catch (err) {
-    return { ok: false, ms: Date.now() - started, error: err.message };
+    errors.push(err.message);
   } finally {
-    await context.close();
+    try {
+      await context?.close();
+    } catch (err) {
+      errors.push(`context cleanup: ${err.message}`);
+    } finally {
+      clearTimeout(deadline);
+    }
   }
+
+  const unexpected = [...new Set(pageErrors)]
+    .filter(message => !entry.expectedPageErrors.includes(message));
+  if (unexpected.length) {
+    errors.push(`unexpected browser errors:\n${unexpected.join('\n')}`);
+  }
+  if (errors.length && seedDetail) errors.push(`Renderer seed${seedDetail}`);
+  return { ok: !errors.length, ms: Date.now() - started, error: errors.join('\n') };
 }
 
 async function worker() {

@@ -5,14 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# A superseded run is a wasted run. Pushing three times to a branch used to start
-# three full browser suites and let the first two finish into the void. Keyed per
-# pull request (or per ref on main) so branches never cancel each other, and
-# never cancelling on `main` — a push there is the record of what was actually
-# merged, and cancelling it leaves the default branch with no result.
+# Superseded PR runs can be cancelled. Each main push gets a separate group
+# because GitHub can replace a pending run even with cancellation disabled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -144,6 +141,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 

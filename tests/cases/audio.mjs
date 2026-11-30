@@ -255,16 +255,20 @@ export function registerPlaybackCases(test) {
     }
   });
 
-  test('EQ boosts keep the real offline playback graph below full scale', async page => {
+  test('EQ trim preserves flat and under-knee levels across all colours', async page => {
     const cases = await page.evaluate(async () => {
       const { NOISE_TYPES } = await import('/js/constants.js');
       const results = [];
-      for (const [type, gains, requestedVolume = 0.5] of [
-        ['brown', [0, 0, 0]],
-        ['brown', [0, 0, 0], 1],
-        ['brown', [-12, -6, 0]],
-        ...NOISE_TYPES.flatMap(type => [[type, [12, 0, 0]], [type, [12, 12, 12]]]),
-      ]) {
+      for (const type of NOISE_TYPES) {
+        for (const [volume, low, high, mid = 0] of [
+          [0.5, 0, 0], [1, 0, 0], [0.22, 6, 0], [0.5, -12, 0, -6],
+          [1, 12, 0], [1, 0, 12], [0.5, 12, 12, 12],
+        ]) {
+          results.push(await render({ type, volume, low, mid, high }));
+        }
+      }
+      results.push(await render({ type: 'brown', volume: 1, low: 0.001, mid: 0, high: 0 }));
+      async function render({ type, volume, low, mid, high }) {
         const sampleRate = 48000;
         const context = new OfflineAudioContext(1, 12 * sampleRate, sampleRate);
         const createGain = context.createGain.bind(context);
@@ -280,13 +284,12 @@ export function registerPlaybackCases(test) {
         const audio = await import(`/js/audio.js?offline=${results.length}`);
         audio.setTimerHours(0);
         audio.setType(type);
-        audio.setVolume(requestedVolume);
-        audio.setStillEqLow(gains[0]);
-        audio.setStillEqMid(gains[1]);
-        audio.setStillEqHigh(gains[2]);
+        audio.setVolume(volume);
+        audio.setStillEqLow(low);
+        audio.setStillEqMid(mid);
+        audio.setStillEqHigh(high);
 
-        // Build the product graph before the offline clock starts. The offline
-        // context has no real-time resume step and remains paused until rendering.
+        // Build the real graph with a deterministic buffer before starting the offline clock.
         const originalContext = window.AudioContext;
         window.AudioContext = function () { return context; };
         Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
@@ -303,33 +306,103 @@ export function registerPlaybackCases(test) {
 
         const samples = (await context.startRendering()).getChannelData(0);
         let peak = 0;
-        for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+        for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
         const curve = ceiling.curve;
         const midpoint = (curve.length - 1) / 2;
-        results.push({
-          type, gains, requestedVolume, peak,
-          volume: gainNodes[0].gain.value,
-          oversample: ceiling.oversample,
-          linearPoint: curve[midpoint + midpoint / 2],
-          endpoints: [curve[0], curve[curve.length - 1]],
-        });
+        const trim = gainNodes[0].gain.value / volume;
         audio.stop(false);
+        return { type, low, mid, high, volume, peak, trim, oversample: ceiling.oversample,
+          linearPoint: curve[midpoint + midpoint / 2], endpoints: [curve[0], curve[curve.length - 1]] };
       }
       return results;
     });
-    for (const { type, gains, requestedVolume, peak, volume, oversample, linearPoint, endpoints } of cases) {
-      const label = `${type} EQ ${gains.join('/')} at volume ${requestedVolume}`;
+    for (const { type, low, mid, high, volume, peak, trim, oversample, linearPoint, endpoints } of cases) {
+      const label = `${type} EQ ${low}/${mid}/${high} at volume ${volume}`;
       assert(peak > 0 && peak <= 0.900001, `${label} has an invalid peak of ${peak}`);
-      if (requestedVolume === 1) assert(peak > 0.8, `${label} should exercise the knee`);
       assertEqual(oversample, 'none', `${label} shaper oversampling`);
       assertEqual(linearPoint, 0.5, `${label} stays linear below the knee`);
       assert(endpoints.every(value => Math.abs(Math.abs(value) - 0.9) < 0.000001),
         `${label} should have a soft ceiling of ±0.9`);
-      if (gains.some(gain => gain > 0)) {
-        assert(volume > 0 && volume < 0.5, `${label} should reserve headroom`);
-      } else {
-        assertEqual(volume, requestedVolume, `${label} should use unity trim`);
+      if (volume === 0.22 || (low <= 0 && mid <= 0 && high <= 0) || (type === 'white' && low === 12 && high === 0)) {
+        assert(Math.abs(trim - 1) < 1e-6, `${label} should use unity trim, got ${trim}`);
       }
+      if (type === 'brown' && volume === 1 && !low && !high) {
+        assert(peak > 0.8, `${label} should exercise the shaper at unity trim`);
+      }
+      if (low === 0.001) {
+        assert(trim > 0.999 && trim <= 1, `${label} trim should approach unity from above the flat knee`);
+      }
+      if ((type === 'brown' && low === 12) || (type === 'white' && high === 12)) {
+        assert(trim > 0 && trim < 1, `${label} should reserve headroom`);
+      }
+    }
+  });
+
+  test('EQ steps stay within 0.5 dB of the louder settled output on matching samples', async page => {
+    const results = await page.evaluate(async () => {
+      const sampleRate = 48000;
+      const stepTime = 1;
+      let id = 0;
+      async function render(type, band, volume, seed, from, to = from) {
+        const context = new OfflineAudioContext(1, 2 * sampleRate, sampleRate);
+        const audio = await import(`/js/audio.js?eq-step=${id++}`);
+        const random = Math.random;
+        const originalContext = window.AudioContext;
+        const setBand = band === 'low' ? audio.setStillEqLow : audio.setStillEqHigh;
+        window.AudioContext = function () { return context; };
+        Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
+        Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+        try {
+          audio.setTimerHours(0);
+          audio.setType(type);
+          audio.setVolume(volume);
+          audio.setStillEqLow(0);
+          audio.setStillEqMid(0);
+          audio.setStillEqHigh(0);
+          setBand(from);
+          await audio.play();
+        } finally {
+          Math.random = random;
+          window.AudioContext = originalContext;
+          delete context.state;
+        }
+        const step = from !== to && context.suspend(stepTime);
+        const rendering = context.startRendering();
+        if (step) {
+          await step;
+          // The offline render clock is parked at the change quantum.
+          Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
+          setBand(to);
+          delete context.state;
+          await context.resume();
+        }
+        const data = (await rendering).getChannelData(0);
+        audio.stop(false);
+        let peak = 0;
+        // Compare the exact same one-second slice from the same source seed
+        // in each take. Include the suspended quantum and the release tail.
+        for (let i = stepTime * sampleRate - 128; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+        return peak;
+      }
+
+      const results = [];
+      for (const [type, band] of [['brown', 'low'], ['white', 'high']]) {
+        for (const volume of [0.5, 1]) {
+          for (const seed of [1, 2, 3]) {
+            const reference = Math.max(await render(type, band, volume, seed, 0),
+              await render(type, band, volume, seed, 12));
+            for (const [from, to] of [[0, 12], [12, 0]]) {
+              const peak = await render(type, band, volume, seed, from, to);
+              results.push({ type, band, volume, seed, from, to, peak, reference });
+            }
+          }
+        }
+      }
+      return results;
+    });
+    for (const { type, band, volume, seed, from, to, peak, reference } of results) {
+      const delta = 20 * Math.log10(peak / reference);
+      assert(delta <= 0.5, `${type} ${band} ${from}→${to} dB, volume ${volume}, seed ${seed}: peak ${delta.toFixed(3)} dB above the reference`);
     }
   });
 

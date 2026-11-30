@@ -5,11 +5,11 @@ let r = await run(async page => {
   await page.evaluate(() => { document.getElementById('playBtn').click(); });
   await page.waitForTimeout(150);
   return await page.evaluate(async () => {
-    const g = window.__gains[0].gain; const samples = [];
+    const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1); const samples = [];
     const v = document.getElementById('volume'); const t0 = performance.now();
-    samples.push(['before nudge', +g.value.toFixed(3)]);
+    samples.push(['before nudge', +outputGain().toFixed(3)]);
     v.value = '0.23'; v.dispatchEvent(new Event('input'));
-    for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 10)); samples.push([Math.round(performance.now() - t0), +g.value.toFixed(3)]); }
+    for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 10)); samples.push([Math.round(performance.now() - t0), +outputGain().toFixed(3)]); }
     return samples;
   });
 }, { init });

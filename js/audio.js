@@ -44,11 +44,15 @@ let envelopeGain = null;
 let shaper = null;
 let eqResponse = null;
 let eqTrim = 1;
+let sourceLevel = null;
 let envelope = null;
 
 const VOLUME_SMOOTH_S = 0.02;
 const EQ_SMOOTH_S = 0.04;
-const EQ_HEADROOM = 10 ** (-1 / 20);
+const TRIM_ATTACK_S = 0.008;
+const TRIM_RELEASE_S = 0.12;
+const SOFT_KNEE = 0.8;
+const SPECTRUM_SIZE = 4096;
 const EQ_FILTERS = [
   ['lowshelf', 220],
   ['peaking', 1000, 0.85],
@@ -241,34 +245,101 @@ function disconnectNodes(...nodes) {
 }
 
 function createEqResponse(sampleRate, filters) {
-  const nyquist = sampleRate / 2;
-  const frequencies = Float32Array.from({ length: 256 }, (_, i) =>
-    i === 0 ? 0 : 20 * (nyquist / 20) ** ((i - 1) / 254));
-  frequencies[frequencies.length - 1] = nyquist;
+  const binCount = SPECTRUM_SIZE / 2 + 1;
+  const frequencies = Float32Array.from({ length: binCount }, (_, i) => i * sampleRate / SPECTRUM_SIZE);
   return {
     filters, frequencies,
-    magnitudes: filters.map(() => new Float32Array(frequencies.length)),
-    phase: new Float32Array(frequencies.length),
+    magnitudes: filters.map(() => new Float32Array(binCount)),
+    phase: new Float32Array(binCount),
+    real: new Float64Array(SPECTRUM_SIZE),
+    imag: new Float64Array(SPECTRUM_SIZE),
+    window: Float64Array.from({ length: SPECTRUM_SIZE }, (_, i) =>
+      0.5 - 0.5 * Math.cos(2 * Math.PI * i / SPECTRUM_SIZE)),
+    reverse: Uint16Array.from({ length: SPECTRUM_SIZE }, (_, i) => {
+      let reversed = 0;
+      for (let bit = 1; bit < SPECTRUM_SIZE; bit *= 2) {
+        reversed = reversed * 2 + (i & 1);
+        i >>>= 1;
+      }
+      return reversed;
+    }),
+    cos: Float64Array.from({ length: binCount }, (_, i) => Math.cos(2 * Math.PI * i / SPECTRUM_SIZE)),
+    sin: Float64Array.from({ length: binCount }, (_, i) => -Math.sin(2 * Math.PI * i / SPECTRUM_SIZE)),
   };
 }
 
-function getEqTrim({ filters, frequencies, magnitudes, phase }, gains) {
-  // The shadow filters give the target response while the live EQ is settling.
-  filters.forEach((filter, i) => { filter.gain.value = gains[i]; });
-  if (gains.every(gain => gain <= 0)) return 1;
-  filters.forEach((filter, i) => filter.getFrequencyResponse(frequencies, magnitudes[i], phase));
-  const [low, mid, high] = magnitudes;
-  let peak = 1;
-  for (let i = 0; i < frequencies.length; i++) {
-    peak = Math.max(peak, low[i] * mid[i] * high[i]);
+function measureBuffer(data, { real, imag, window, reverse, cos, sin }) {
+  let peak = 0;
+  let squares = 0;
+  for (let i = 0; i < data.length; i++) {
+    const sample = data[i];
+    peak = Math.max(peak, Math.abs(sample));
+    squares += sample * sample;
   }
-  return peak > 1 ? EQ_HEADROOM / peak : 1;
+  const rms = Math.sqrt(squares / data.length);
+
+  // Average four Hann-windowed FFTs spaced across the loop. The full-buffer
+  // crest captures rare peaks, while this bounded sample estimates band power.
+  const power = new Float64Array(SPECTRUM_SIZE / 2 + 1);
+  for (let block = 0; block < 4; block++) {
+    const offset = Math.floor((data.length - SPECTRUM_SIZE) * block / 3);
+    imag.fill(0);
+    for (let i = 0; i < SPECTRUM_SIZE; i++) real[reverse[i]] = data[offset + i] * window[i];
+    for (let width = 2; width <= SPECTRUM_SIZE; width *= 2) {
+      const half = width / 2;
+      const stride = SPECTRUM_SIZE / width;
+      for (let start = 0; start < SPECTRUM_SIZE; start += width) {
+        for (let j = 0; j < half; j++) {
+          const left = start + j;
+          const right = left + half;
+          const k = j * stride;
+          const r = real[right] * cos[k] - imag[right] * sin[k];
+          const im = real[right] * sin[k] + imag[right] * cos[k];
+          real[right] = real[left] - r;
+          imag[right] = imag[left] - im;
+          real[left] += r;
+          imag[left] += im;
+        }
+      }
+    }
+    for (let i = 0; i < power.length; i++) {
+      const mirror = i === 0 || i === power.length - 1 ? 1 : 2;
+      power[i] += mirror * (real[i] ** 2 + imag[i] ** 2);
+    }
+  }
+  return { peak, rms, crest: rms > 0 ? peak / rms : 0, power, totalPower: power.reduce((a, b) => a + b) };
+}
+
+function getEqLevel(model, { filters, frequencies, magnitudes, phase }) {
+  const gains = [stillEqLow, stillEqMid, stillEqHigh];
+  if (!model.totalPower || gains.every(gain => gain === 0)) return model.rms;
+
+  // Unconnected filters measure the target response while the live EQ settles.
+  filters.forEach((filter, i) => {
+    filter.gain.value = gains[i];
+    filter.getFrequencyResponse(frequencies, magnitudes[i], phase);
+  });
+  const [low, mid, high] = magnitudes;
+  let power = 0;
+  for (let i = 0; i < frequencies.length; i++) {
+    power += model.power[i] * (low[i] * mid[i] * high[i]) ** 2;
+  }
+  return model.rms * Math.sqrt(power / model.totalPower);
+}
+
+function getEqTrim(model) {
+  if (!model || (stillEqLow === 0 && stillEqMid === 0 && stillEqHigh === 0)) return 1;
+  const predictedPeak = currentVolume * model.eqLevel * model.crest;
+  // If the natural flat peak exceeds the knee, use that peak as the reference
+  // so trim stays continuous at flat EQ. The final shaper handles those peaks.
+  const ceiling = Math.max(SOFT_KNEE, currentVolume * model.peak);
+  return predictedPeak > ceiling ? ceiling / predictedPeak : 1;
 }
 
 function softCeilingCurve() {
   return Float32Array.from({ length: 2049 }, (_, i) => {
     const input = i / 1024 - 1;
-    const excess = Math.max(0, Math.abs(input) - 0.8);
+    const excess = Math.max(0, Math.abs(input) - SOFT_KNEE);
     return input - Math.sign(input) * excess ** 2 / 0.4;
   });
 }
@@ -292,7 +363,7 @@ function buildAudioGraph() {
     return filter;
   });
 
-  let live, response, trim, meter, volume, transport, ceiling;
+  let live, response, meter, volume, transport, ceiling;
   try {
     live = makeFilters();
     // Meter the filtered noise before the listening controls.
@@ -313,8 +384,7 @@ function buildAudioGraph() {
     ceiling.oversample = 'none';
 
     response = createEqResponse(context.sampleRate, makeFilters(true));
-    trim = getEqTrim(response, gains);
-    volume.gain.setValueAtTime(currentVolume * trim, 0);
+    volume.gain.setValueAtTime(currentVolume, 0);
     transport.gain.setValueAtTime(0, 0);
     const chain = [...live, meter, volume, transport, ceiling, context.destination];
     for (let i = 1; i < chain.length; i++) chain[i - 1].connect(chain[i]);
@@ -331,7 +401,8 @@ function buildAudioGraph() {
   envelopeGain = transport;
   shaper = ceiling;
   eqResponse = response;
-  eqTrim = trim;
+  eqTrim = 1;
+  sourceLevel = null;
   envelope = { from: 0, to: 0, start: 0, end: 0 };
   audioCtx = context;
   recordPlaybackEvent('context-created');
@@ -388,6 +459,9 @@ function disposeSource(node) {
 
 function startSource() {
   const buffer = generateNoiseBuffer(audioCtx, currentType);
+  const model = measureBuffer(buffer.getChannelData(0), eqResponse);
+  model.eqLevel = getEqLevel(model, eqResponse);
+  const trim = getEqTrim(model);
   let candidate = null;
   try {
     candidate = audioCtx.createBufferSource();
@@ -395,6 +469,9 @@ function startSource() {
     candidate.loop = true;
     candidate.connect(stillEqLowNode);
     candidate.start();
+    // The transport is muted here. Start with the new buffer's gain before
+    // fading in and keep the previous model if preparation or start fails.
+    volumeGain.gain.setValueAtTime(currentVolume * trim, audioCtx.currentTime);
   } catch (err) {
     disposeSource(candidate);
     throw err;
@@ -402,6 +479,8 @@ function startSource() {
   disposeSource(sourceNode);
   sourceNode = candidate;
   sourceType = currentType;
+  sourceLevel = model;
+  eqTrim = trim;
   switchFailed = false;
   recordPlaybackEvent('source-start');
 }
@@ -419,6 +498,7 @@ function cancelPendingFadeOut() {
   if (fadingSourceNode) {
     disposeSource(fadingSourceNode);
     fadingSourceNode = null;
+    sourceLevel = null;
   }
 }
 
@@ -492,6 +572,7 @@ export async function play() {
     disposeSource(sourceNode);
     sourceNode = null;
     sourceType = null;
+    sourceLevel = null;
     clearTimer();
     recordPlaybackEvent('source-start-failed');
     setStatus('Could not start audio · press play to retry');
@@ -510,6 +591,7 @@ function finishExpiredStart() {
   disposeSource(sourceNode);
   sourceNode = null;
   sourceType = null;
+  sourceLevel = null;
   clearTimer();
   setStatus('Sleep timer ended');
   return true;
@@ -543,10 +625,12 @@ export function stop(fade = true, endStatus = 'Paused') {
       fadeOutTimerId = null;
       disposeSource(fadingSourceNode);
       fadingSourceNode = null;
+      sourceLevel = null;
     }, FADE_TIME * 1000 + 50);
   } else {
     disposeSource(sourceNode);
     sourceNode = null;
+    sourceLevel = null;
     if (audioCtx.state !== 'closed') rampEnvelope(0, 0);
   }
 
@@ -627,7 +711,7 @@ function normaliseVolume(value) {
 export function setVolume(v) {
   currentVolume = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
   writeThrottled(STORAGE_KEYS.volume, currentVolume);
-  if (volumeGain) smoothParam(volumeGain.gain, currentVolume * eqTrim, VOLUME_SMOOTH_S);
+  updateListeningGain(VOLUME_SMOOTH_S);
   emit();
 }
 
@@ -641,35 +725,38 @@ function smoothParam(param, value, timeConstant) {
   else if (audioCtx.state !== 'closed') param.setValueAtTime(value, now);
 }
 
-function updateEqTrim() {
-  if (!eqResponse || audioCtx.state === 'closed') return;
-  eqTrim = getEqTrim(eqResponse, [stillEqLow, stillEqMid, stillEqHigh]);
-  smoothParam(volumeGain.gain, currentVolume * eqTrim, EQ_SMOOTH_S);
+function updateListeningGain(timeConstant) {
+  if (!volumeGain || audioCtx.state === 'closed') return;
+  const trim = getEqTrim(sourceLevel);
+  smoothParam(volumeGain.gain, currentVolume * trim, trim < eqTrim ? TRIM_ATTACK_S : timeConstant);
+  eqTrim = trim;
 }
 
-function setEqBand(node, key, v) {
-  const gain = clampEq(v);
+function updateEqBand(node, key, gain) {
   writeThrottled(key, gain);
-  if (node) smoothParam(node.gain, gain, EQ_SMOOTH_S);
-  return gain;
+  if (!node || audioCtx.state === 'closed') return;
+  if (sourceLevel) sourceLevel.eqLevel = getEqLevel(sourceLevel, eqResponse);
+  // Bring attenuation in faster than a boost and restore gain after cuts settle.
+  updateListeningGain(TRIM_RELEASE_S);
+  smoothParam(node.gain, gain, EQ_SMOOTH_S);
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqLow(v) {
-  stillEqLow = setEqBand(stillEqLowNode, STORAGE_KEYS.stillEqLow, v);
-  updateEqTrim();
+  stillEqLow = clampEq(v);
+  updateEqBand(stillEqLowNode, STORAGE_KEYS.stillEqLow, stillEqLow);
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqMid(v) {
-  stillEqMid = setEqBand(stillEqMidNode, STORAGE_KEYS.stillEqMid, v);
-  updateEqTrim();
+  stillEqMid = clampEq(v);
+  updateEqBand(stillEqMidNode, STORAGE_KEYS.stillEqMid, stillEqMid);
 }
 
 /** @param {number} v gain in dB (−12…12) */
 export function setStillEqHigh(v) {
-  stillEqHigh = setEqBand(stillEqHighNode, STORAGE_KEYS.stillEqHigh, v);
-  updateEqTrim();
+  stillEqHigh = clampEq(v);
+  updateEqBand(stillEqHighNode, STORAGE_KEYS.stillEqHigh, stillEqHigh);
 }
 
 // ----------------------------------------------------------

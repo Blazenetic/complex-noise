@@ -381,7 +381,7 @@ test('live EQ targets smooth the filters and boost trim without touching the env
   const boosted = volume.events.at(-1);
   assert.equal(boosted[0], 'target');
   assert.ok(boosted[1] > 0 && boosted[1] < 0.5);
-  assert.deepEqual(boosted.slice(2), [2, 0.04]);
+  assert.deepEqual(boosted.slice(2), [2, 0.008]);
   instance.fixedTime = 3;
   audio.setStillEqMid(-3);
   audio.setStillEqHigh(-6);
@@ -389,8 +389,42 @@ test('live EQ targets smooth the filters and boost trim without touching the env
   assert.deepEqual(mid.events.at(-1), ['target', -3, 3, 0.04]);
   assert.deepEqual(high.events.at(-1), ['target', -6, 3, 0.04]);
   assert.deepEqual(low.events.slice(-2), [['target', 12, 2, 0.04], ['target', 0, 3, 0.04]]);
-  assert.deepEqual(volume.events.at(-1), ['target', 0.5, 3, 0.04]);
+  assert.deepEqual(volume.events.at(-1), ['target', 0.5, 3, 0.12]);
   assert.equal(transport.events.length, startEvents);
+  audio.stop(false);
+});
+
+test('headroom follows the audible buffer through volume changes and failed replacement', async () => {
+  const audio = await freshAudio();
+  audio.setType('brown');
+  audio.setVolume(1);
+  audio.setStillEqLow(3);
+  audio.setStillEqMid(0);
+  audio.setStillEqHigh(0);
+  const random = Math.random;
+  let seed = 1;
+  Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  try {
+    await audio.play();
+  } finally {
+    Math.random = random;
+  }
+  const gain = instance.gainNodes[0].gain;
+  const brown = gain.events.at(-1)[1];
+  assert.ok(brown > 0 && brown < 1);
+  audio.setVolume(0.5);
+  assert.equal(gain.events.at(-1)[1], 0.5);
+  audio.setType('white');
+  audio.setVolume(1);
+  assert.equal(gain.events.at(-1)[1], brown, 'pending selection must use brown headroom');
+  instance.fail = 'start';
+  await until(() => audio.getState().status.includes('failed'));
+  audio.setVolume(1);
+  assert.equal(gain.events.at(-1)[1], brown, 'failed replacement must keep brown headroom');
+  instance.fail = null;
+  audio.setType('white');
+  await until(() => instance.sources.length === 3);
+  assert.equal(gain.events.at(-1)[1], 1, 'white has room for +3 dB at full volume');
   audio.stop(false);
 });
 

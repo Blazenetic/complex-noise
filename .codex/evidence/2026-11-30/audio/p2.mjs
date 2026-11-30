@@ -13,19 +13,24 @@ const res = await run(async page => {
   // TECH-03: colour switch then volume input
   for (const withVol of [false, true]) {
     out['tech03_' + withVol] = await page.evaluate(async withVol => {
-      const gain = window.__gains[0];
+      const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1);
       const ctx = (await import('/js/audio.js')).getAudioContext();
       const audio = await import('/js/audio.js');
       const startedAt = [];
+      const startPreparationMs = [];
+      let bufferAt;
+      const origBuffer = ctx.createBuffer;
+      ctx.createBuffer = function (...a) { bufferAt = performance.now(); return origBuffer.apply(this, a); };
       const origStart = AudioBufferSourceNode.prototype.start;
-      AudioBufferSourceNode.prototype.start = function (...a) { startedAt.push(gain.gain.value); return origStart.apply(this, a); };
+      AudioBufferSourceNode.prototype.start = function (...a) { startedAt.push(outputGain()); startPreparationMs.push(performance.now() - bufferAt); return origStart.apply(this, a); };
       const wait = ms => new Promise(r => setTimeout(r, ms));
       const next = audio.getCurrentType() === 'white' ? 'pink' : 'white';
       document.querySelector(`.type-btn[data-type="${next}"]`).click();
       if (withVol) { await wait(20); const v = document.getElementById('volume'); v.value = String(parseFloat(v.value) + 0.01); v.dispatchEvent(new Event('input')); }
       await wait(600);
       AudioBufferSourceNode.prototype.start = origStart;
-      return { gainAtNewSourceStart: startedAt, finalGain: gain.gain.value, vol: audio.getCurrentVolume() };
+      ctx.createBuffer = origBuffer;
+      return { gainAtNewSourceStart: startedAt, finalGain: outputGain(), startPreparationMs, vol: audio.getCurrentVolume() };
     }, withVol);
   }
   return out;

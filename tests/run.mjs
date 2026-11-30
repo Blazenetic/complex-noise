@@ -26,6 +26,22 @@
  *     npm test -- --headed          # watch it (implies --workers=1)
  *     npm test -- --list            # print the test names and exit
  *
+ * ## Errors, seeds and deadlines
+ *
+ * Uncaught page exceptions and console errors fail the test that records
+ * them. Allow an intentional error by its exact recorded message, for example
+ * `test(name, fn, { expectedPageErrors: ['pageerror: injected exception'] })`.
+ * Console errors are recorded as message text without the `pageerror:` prefix.
+ *
+ * The opening test group, from the boot check through the Stats row check,
+ * seeds page Math.random for reproducible Still Field tests. The default seed
+ * is 1. Try another with `TEST_SEED=2 npm test -- --filter=callouts`.
+ * Failures in this group print the seed.
+ *
+ * Headless tests have 60 seconds each, including context setup and cleanup.
+ * A timeout ends the runner because a wedged Playwright call can also block
+ * teardown of the shared browser. Headed runs leave this limit off for debugging.
+ *
  * ## Waiting well
  *
  * Prefer `until(page, fn, ms)` over a bare `page.waitForTimeout`. Polling for
@@ -47,7 +63,13 @@ import { startServer } from './server.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
 const TEST_TIMEOUT_MS = 60_000;
-const RENDERER_SEED = Number(process.env.TEST_SEED ?? 1) >>> 0;
+const seedText = process.env.TEST_SEED ?? '1';
+const seedNumber = Number(seedText);
+if (!seedText.trim() || !Number.isFinite(seedNumber)) {
+  console.error('TEST_SEED must be a finite number (for example, 1).');
+  process.exit(1);
+}
+const RENDERER_SEED = seedNumber >>> 0;
 
 /** `--flag`, `--key=value` and `-t value` in one small pass. */
 function parseArgs(argv) {
@@ -268,6 +290,7 @@ test('callout detail modes rotate on a dwell that the Lab controls', async page 
 test('callouts on screen read different quantities from each other', async page => {
   // One global detail mode meant every callout on screen was a copy of its
   // neighbour. Wait for enough placements to test the per-node variation.
+  // Requiring only two modes once let a broken release ship.
   await page.setViewportSize({ width: 1400, height: 950 });
   await page.click('#uiChromeMinimise');
   const first = await until(page, () => {
@@ -1910,7 +1933,7 @@ let cursor = 0;
 async function runOne(entry) {
   const started = Date.now();
   const seedDetail = entry.seedRenderer ? ` (TEST_SEED=${RENDERER_SEED})` : '';
-  const deadline = setTimeout(() => {
+  const deadline = opts.headed ? undefined : setTimeout(() => {
     // A wedged Playwright call can also hang teardown. Exit the runner so no
     // worker can continue with an outstanding test or a half-closed context.
     writeSync(2, `\n✗ ${entry.name}, run ${entry.pass + 1}${seedDetail}: 60 s deadline exceeded (including setup and cleanup)\n`);

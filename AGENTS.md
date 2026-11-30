@@ -90,6 +90,20 @@ deliberately, update the test in the same commit and say so.
 
 ### Writing a test that survives a busy machine
 
+- **Unexpected browser errors fail each test.** For an intentional error,
+  pass the exact recorded message to
+  `test(name, fn, { expectedPageErrors: ['pageerror: injected exception'] })`.
+  Uncaught page exceptions carry the `pageerror:` prefix. Console errors
+  use their message text.
+- **Renderer tests use a reproducible seed.** The opening group in
+  `tests/run.mjs`, from boot through the Stats row check, seeds the page's
+  `Math.random` with `TEST_SEED` (default 1) and prints the seed on failure.
+  Try another with `TEST_SEED=2 npm test -- --filter=callouts`.
+- **Each headless test has a 60-second limit**, including context setup and
+  cleanup. A timeout ends the entire runner because a wedged Playwright call
+  can block cleanup of the shared browser. `--headed` disables this limit
+  for debugging.
+
 - **Prefer `until(page, fn, ms, message)` to `page.waitForTimeout`.** Polling for
   a condition with a deadline is strictly stronger than sleeping and then
   checking once: it fails no later than the sleep would have, and passes as soon

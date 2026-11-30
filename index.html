@@ -125,13 +125,13 @@
         <summary>Timer options</summary>
         <div class="still-panel-body">
           <form class="timer-clock-form" id="timerClockForm">
-            <label class="timer-option">
+            <label class="timer-option" for="timerStopAt">
               Stop at
               <input id="timerStopAt" type="time" required value="" />
             </label>
             <button class="timer-action" type="submit">Set time</button>
           </form>
-          <label class="timer-option timer-fade-option">
+          <label class="timer-option timer-fade-option" for="timerFadeSeconds">
             Fade length (seconds)
             <input id="timerFadeSeconds" type="number" min="10" max="300" step="1" value="60" />
           </label>

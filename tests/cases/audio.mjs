@@ -830,4 +830,25 @@ export function registerWakeLockAndTimerCases(test) {
     assert(/timer ended/i.test(await page.evaluate(() => window.complexNoiseStill.getAudioState().status)),
       'the status should say the sleep timer ended');
   });
+
+  test('Play can start a new session as an overdue sleep timer ends', async page => {
+    await page.evaluate(async () => (await import('/js/audio.js')).setTimerHours(0.25));
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'initial session starts');
+    await page.evaluate(async () => {
+      const audio = await import('/js/audio.js');
+      // Deliver the overdue page return in the same turn as a trusted Play.
+      document.getElementById('playBtn').addEventListener('click', () => {
+        const overdue = audio.getState().timerEndsAt + 1;
+        Date.now = () => overdue;
+        window.dispatchEvent(new Event('pageshow'));
+        window.expiredTimerStatus = audio.getState().status;
+      }, { capture: true, once: true });
+    });
+    await clickPlay(page);
+    assertEqual(await page.evaluate(() => window.expiredTimerStatus), 'Sleep timer ended', 'the old session ends');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 12000, 'the same Play starts a new session');
+    const remaining = await page.evaluate(() => window.complexNoiseStill.getTimerRemainingMs());
+    assertEqual(remaining, 900000, 'the new session receives the configured duration');
+  });
 }

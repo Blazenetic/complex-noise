@@ -206,8 +206,9 @@ While armed, the engine publishes remaining time about every 30 seconds. It
 checks for expiry on page return and during recovery. A resumed context
 recalculates the remaining fade before unmuting. On expiry, the engine stops
 the source, releases the wake lock, suspends a running context and waits for
-explicit Play. If both clocks stop while the device sleeps, cleanup waits
-until the browser delivers a wake event or runs the scheduled callback.
+explicit Play. A new Play during that suspension uses a fresh context.
+If both clocks stop while the device sleeps, cleanup waits until the browser
+delivers a wake event or runs the scheduled callback.
 
 ## System media controls
 

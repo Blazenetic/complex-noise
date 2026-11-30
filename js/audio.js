@@ -99,6 +99,7 @@ let wakeLock = null;
 let pendingPlay = null;
 let recovery = null;
 let suspectContext = null;
+let contextSuspendingForTimer = null;
 const RECOVERY_BACKOFF_MS = [500, 1000, 2000, 4000, 8000];
 const ACTIVE_RECOVERY_MS = 60_000;
 const RESUME_TIMEOUT_MS = 1500;
@@ -599,6 +600,7 @@ function discardAudioGraph() {
   if (!context) return;
   context.removeEventListener('statechange', handleContextState);
   if (suspectContext === context) suspectContext = null;
+  if (contextSuspendingForTimer === context) contextSuspendingForTimer = null;
   disposeSource(sourceNode);
   cancelPendingFadeOut();
   disconnectNodes(stillEqLowNode, stillEqMidNode, stillEqHighNode, analyser,
@@ -710,8 +712,10 @@ function rebuildAudio(job) {
 
 async function prepareAudio(signal, job, resumeTimeoutMs = RESUME_TIMEOUT_MS) {
   signal.throwIfAborted();
-  if (audioCtx?.state === 'closed' || (audioCtx && audioCtx === suspectContext)) rebuildAudio(job);
-  else if (!audioCtx) {
+  // A fresh Play can beat the state change from the previous timer's suspend.
+  if (audioCtx && (audioCtx.state === 'closed' || audioCtx === suspectContext || audioCtx === contextSuspendingForTimer)) {
+    rebuildAudio(job);
+  } else if (!audioCtx) {
     buildAudioGraph(job?.retained?.buffer.sampleRate);
     if (job?.retained) startSource(job.retained);
   } else if (job?.retained && !sourceNode) {
@@ -1255,7 +1259,11 @@ function checkTimerDeadline(rearm = false) {
     const context = audioCtx;
     stop(false, 'Sleep timer ended');
     if (context?.state === 'running' && !pendingPlay && !isPlaying) {
-      try { context.suspend().catch(() => {}); } catch (err) { /* source already stopped */ }
+      contextSuspendingForTimer = context;
+      const clearSuspension = () => {
+        if (contextSuspendingForTimer === context) contextSuspendingForTimer = null;
+      };
+      try { context.suspend().then(clearSuspension, clearSuspension); } catch (err) { clearSuspension(); }
     }
     return true;
   }

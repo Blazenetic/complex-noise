@@ -2,6 +2,15 @@ import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
 
 /** Register the field browser cases. */
 export function registerFieldCases(test) {
+  async function enableInfo(page, { callouts = false, code = false } = {}) {
+    await page.evaluate(async ({ callouts, code }) => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldNerd(true);
+      if (callouts) field.setStillFieldCallouts(true);
+      if (code) field.setStillFieldCode(true);
+    }, { callouts, code });
+  }
+
   test('field resize preserves both canvases when pixel dimensions are unchanged', async page => {
     const alphas = await page.evaluate(async () => {
       const { stopLoop } = await import('/js/still-field/loop.js');
@@ -138,14 +147,13 @@ export function registerFieldCases(test) {
     assertEqual(await page.inputValue('#fieldDepth'), '0.75', 'perspective should default to 0.75');
     assertEqual(await page.inputValue('#fieldDwell'), '14', 'callout dwell should default to 14 s');
     assertEqual(await page.getAttribute('.fps-seg[data-fps="30"]', 'aria-pressed'), 'true', '30 fps should be the default cap');
-    // The three canvas overlays are separate settings, and all three default on,
-    // so a first-run session looks as it did when they were one switch.
-    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'true', 'source overlay should default to on');
-    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'node callouts should default to on');
+    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'false', 'source overlay should default to off');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'node callouts should default to off');
     assertEqual(await page.getAttribute('#fieldEdgeToggle', 'aria-pressed'), 'true', 'edge dimensions should default to on');
   });
 
   test('the info layer has its own canvas, and clears when Stats is off', async page => {
+    await enableInfo(page, { callouts: true });
     // Text and the field's alpha-subtracting trail cannot share a surface: a
     // moving label smears into a halo. The separation is the fix, so the test is
     // that the instrumentation really is on the other canvas, and that the other
@@ -168,12 +176,14 @@ export function registerFieldCases(test) {
       'info canvas should be carrying callouts once the interface is out of the way', 500);
 
     await page.click('#uiChromeToggle');
+    await page.click('#labPanel > summary');
     await page.click('#stillFieldNerdToggle');
     await page.waitForTimeout(400);
     assertEqual(await page.evaluate(countInk), 0, 'turning Stats off must clear the info canvas, not just stop drawing to it');
   });
 
   test('large valid link radius grows edge tables and still paints the info layer', async page => {
+    await enableInfo(page);
     await until(page, () => window.complexNoiseStill.getFieldStats().edgeTableBytes > 0,
       5000, 'the initial edge tables did not build');
     const initialBytes = await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes);
@@ -207,6 +217,7 @@ export function registerFieldCases(test) {
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes),
       largeBytes, 'the smaller viewport must reuse the retained capacity');
 
+    await page.click('#uiChromeToggle');
     if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
       await page.click('#nerdFoldBtn');
     }
@@ -218,8 +229,8 @@ export function registerFieldCases(test) {
   const injectedStack = `Error: ${injectedError}\n    at injectedInfoPaint (test.js:1:1)`;
   const expectedError = `Still Field info layer disabled: ${injectedStack}`;
   test('an info paint failure clears overlays while nodes and trail keep painting', async page => {
+    await enableInfo(page, { callouts: true, code: true });
     await page.setViewportSize({ width: 1400, height: 950 });
-    await page.click('#uiChromeMinimise');
     await until(page, () => {
       const stats = window.complexNoiseStill.getFieldStats();
       return stats.rasterBytes > 0 && stats.labels > 0 && stats.edgeLabels > 0;
@@ -333,6 +344,7 @@ export function registerFieldCases(test) {
   });
 
   test('Field Lab drives the renderer and persists', async page => {
+    await page.click('#labPanel > summary');
     const before = await page.evaluate(() => window.complexNoiseStill.getFieldStats().nodes);
 
     await page.evaluate(() => {
@@ -359,6 +371,7 @@ export function registerFieldCases(test) {
   });
 
   test('callout detail modes rotate on a dwell that the Lab controls', async page => {
+    await enableInfo(page, { callouts: true });
     // The schedule is quasi-periodic, so this checks that it advances and that
     // the countdown is bounded by the dwell the user asked for — not that a
     // particular mode is showing at a particular second.
@@ -395,6 +408,7 @@ export function registerFieldCases(test) {
   });
 
   test('callouts on screen read different quantities from each other', async page => {
+    await enableInfo(page, { callouts: true });
     // One global detail mode meant every callout on screen was a copy of its
     // neighbour. Wait for enough placements to test the per-node variation.
     // Requiring only two modes once let a broken release ship.
@@ -424,6 +438,7 @@ export function registerFieldCases(test) {
   });
 
   test('a visible callout settles on one side of its node', async page => {
+    await enableInfo(page, { callouts: true });
     // Which side a block sits on is remembered and only mirrored when the
     // preferred side is genuinely unusable, so a node drifting around the right
     // margin cannot throw a 132px plate back and forth across its own leader
@@ -452,10 +467,9 @@ export function registerFieldCases(test) {
   });
 
   test('the three canvas overlays toggle independently and persist', async page => {
+    await enableInfo(page, { callouts: true });
     await page.setViewportSize({ width: 1400, height: 950 });
-    await page.click('#uiChromeMinimise');
-    await page.waitForTimeout(2500);
-    await page.click('#uiChromeToggle');
+    await page.click('#labPanel > summary');
 
     await page.click('#fieldEdgeToggle');
     await page.waitForTimeout(400);
@@ -473,38 +487,45 @@ export function registerFieldCases(test) {
 
     await page.click('#fieldLabReset');
     await page.waitForTimeout(200);
-    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'reset should restore callouts');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'reset should restore the off default for callouts');
     assertEqual(await page.getAttribute('#fieldEdgeToggle', 'aria-pressed'), 'true', 'reset should restore dimensions');
   });
 
   test('the source overlay folds from its own title bar', async page => {
+    await enableInfo(page, { code: true });
     // The overlay is canvas, so the fold is a hit test rather than a button. It
     // must respond on the header and nowhere else.
     await page.setViewportSize({ width: 1400, height: 950 });
-    await page.click('#uiChromeMinimise');
-    await page.waitForTimeout(2500);
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
+      5000, 'the source listing did not appear');
 
-    // First free corner with the minimised cluster holding the bottom right.
-    const left = 1400 - 356 - 20;
-    const headerY = 24 + 6;
-
-    await page.mouse.click(left + 120, headerY + 400);
-    await page.waitForTimeout(200);
+    const headerY = () => page.evaluate(async () => {
+      const { hitsCodeHeader } = await import('/js/still-field/code-ticker.js');
+      for (let y = 0; y < window.innerHeight; y++) {
+        if (hitsCodeHeader(1200, y)) return y + 8;
+      }
+      throw new Error('source header is missing');
+    });
+    const expandedY = await headerY();
+    await page.mouse.click(1200, expandedY + 100);
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldState().codeFolded), false,
       'a press on the listing body must not fold it');
 
-    await page.mouse.click(left + 120, headerY);
-    await page.waitForTimeout(300);
+    await page.mouse.click(1200, expandedY);
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldState().codeFolded), true,
       'a press on the title bar should fold the listing');
 
-    await page.mouse.click(left + 120, headerY);
-    await page.waitForTimeout(300);
+    await until(page, async previousY => {
+      const { hitsCodeHeader } = await import('/js/still-field/code-ticker.js');
+      return !hitsCodeHeader(1200, previousY);
+    }, 3000, 'the folded header did not settle in its new position', expandedY);
+    await page.mouse.click(1200, await headerY());
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getFieldState().codeFolded), false,
       'a second press should unfold it');
   });
 
   test('the source ticker reuses its stable text raster', async page => {
+    await enableInfo(page);
     // The transcript is 24 stable source lines plus line numbers and live-value
     // columns. Painting all of those with fillText every frame made the source
     // overlay the measured phase-three bottleneck. Its body now lives in a lazy
@@ -517,7 +538,6 @@ export function registerFieldCases(test) {
       field.setStillFieldEdges(false);
       field.setStillFieldCode(true);
     });
-    await page.click('#uiChromeMinimise');
     // Let the lazy bitmap and its first value refresh settle before instrumenting
     // the visible canvas. OffscreenCanvas has a different context prototype, so
     // its once-per-second cache repaint is deliberately outside these counts.
@@ -557,6 +577,7 @@ export function registerFieldCases(test) {
   });
 
   test('the source ticker gives its raster back when the listing goes away', async page => {
+    await enableInfo(page);
     // The raster is 1.7 MiB at the renderer's DPR 2 cap, and the argument for
     // paying that was always "only a visible, expanded, wide-screen listing does".
     // It was allocated on the first wide frame and then held for the life of the
@@ -572,7 +593,6 @@ export function registerFieldCases(test) {
       field.setStillFieldCode(true);
       field.setCodeFolded(false);
     });
-    await page.click('#uiChromeMinimise');
     await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
       10000, 'the expanded wide-screen listing never built its raster');
     const held = await raster();
@@ -624,7 +644,7 @@ export function registerFieldCases(test) {
       'setStillFieldNerd', 'setStillFieldTexture', 'setStillFieldDensity',
       'setStillFieldReach', 'setStillFieldTrail', 'setStillFieldDepth',
       'setStillFieldDwell', 'setStillFieldFps', 'setStillFieldCode',
-      'setStillFieldCallouts', 'setStillFieldEdges', 'setCodeFolded',
+      'setStillFieldCallouts', 'setStillFieldEdges', 'setCodeFolded', 'setCodeSuppressed',
       'setNerdFolded', 'toggleNerdFolded', 'setNerdView',
     ];
     const missing = await page.evaluate(async names => {

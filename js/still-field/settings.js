@@ -79,6 +79,7 @@ export const settings = {
    * header bar, which is both the affordance and the reminder it is there.
    */
   codeFolded: false,
+  codeSuppressed: false,
 };
 
 // ----------------------------------------------------------
@@ -235,6 +236,11 @@ export function setNerdView(view) {
 /** Session-only. */
 export function setNerdFolded(folded) {
   settings.nerdFolded = Boolean(folded);
+}
+
+/** Set the session-only source visibility gate. */
+export function setCodeSuppressed(suppressed) {
+  settings.codeSuppressed = suppressed;
 }
 
 /** Session-only. */

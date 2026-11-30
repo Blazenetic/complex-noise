@@ -67,32 +67,32 @@
   <header>
     <h1 class="logo">Complex Noise</h1>
     <div class="byline">by Blazenetic</div>
-    <div class="tagline">Procedural noise for deep rest</div>
+    <div class="tagline">Procedural noise</div>
   </header>
 
   <main>
-    <div class="play-wrap">
-      <!-- Icon is swapped by app.js; data-icon tracks which one is mounted. -->
-      <button id="playBtn" aria-label="Play noise" data-icon="play" type="button" disabled>
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-      </button>
-    </div>
+    <div class="player-card">
+      <div class="play-wrap">
+        <!-- Icon is swapped by app.js; data-icon tracks which one is mounted. -->
+        <button id="playBtn" aria-label="Play noise" data-icon="play" type="button" disabled>
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>
 
-    <!-- Status lives as a calm card directly under the play control -->
-    <div class="status-card" id="statusCard">
-      <div class="status" id="status" role="status" aria-live="polite">Loading…</div>
-    </div>
+      <!-- Status lives as a calm card directly under the play control -->
+      <div class="status-card" id="statusCard">
+        <div class="status" id="status" role="status" aria-live="polite">Loading…</div>
+      </div>
 
-    <div class="types" role="group" aria-label="Noise type">
-      <button class="type-btn active" data-type="brown" aria-pressed="true" type="button">Brown</button>
-      <button class="type-btn" data-type="pink" aria-pressed="false" type="button">Pink</button>
-      <button class="type-btn" data-type="white" aria-pressed="false" type="button">White</button>
-      <button class="type-btn" data-type="green" aria-pressed="false" type="button">Green</button>
-      <button class="type-btn" data-type="fan" aria-pressed="false" type="button">Fan</button>
-      <button class="type-btn" data-type="rain" aria-pressed="false" type="button">Rain</button>
-    </div>
+      <div class="types" role="group" aria-label="Noise type">
+        <button class="type-btn active" data-type="brown" aria-pressed="true" type="button">Brown</button>
+        <button class="type-btn" data-type="pink" aria-pressed="false" type="button">Pink</button>
+        <button class="type-btn" data-type="white" aria-pressed="false" type="button">White</button>
+        <button class="type-btn" data-type="green" aria-pressed="false" type="button">Green</button>
+        <button class="type-btn" data-type="fan" aria-pressed="false" type="button">Fan</button>
+        <button class="type-btn" data-type="rain" aria-pressed="false" type="button">Rain</button>
+      </div>
 
-    <div class="controls">
       <div class="control-group">
         <label for="volume">Volume</label>
         <input type="range" id="volume" min="0" max="1" step="0.01" value="0.22" />
@@ -107,81 +107,76 @@
                aria-label="Sleep timer duration in hours"
                aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" aria-valuetext="Off" />
       </div>
-
-      <!-- Still Field + interface controls — theme, visualisation, glass -->
-      <div class="still-field-controls">
-        <h2 class="card-title">Still Field</h2>
-
-        <div class="still-toggle-row">
-          <span id="stillFieldLabel">Field visualisation</span>
-          <button type="button" class="still-switch" id="stillFieldToggle" role="switch" aria-checked="true" aria-labelledby="stillFieldLabel"></button>
-        </div>
-
-        <div class="still-field-row">
-          <label for="stillFieldIntensity">Intensity</label>
-          <input type="range" id="stillFieldIntensity" min="0" max="1" step="0.05" value="0.7" />
-        </div>
-
-        <!-- Range must match STILL_SPEED_MIN / STILL_SPEED_MAX in js/constants.js -->
-        <div class="still-field-row still-field-row--spaced">
-          <label for="stillFieldSpeed">Speed</label>
-          <input type="range" id="stillFieldSpeed" min="0.7" max="4.8" step="0.05" value="2" />
-        </div>
-
-        <!-- Distinctive Stats control (replaces plain switch for the nerd layer) -->
-        <button type="button" id="stillFieldNerdToggle" class="nerd-card-btn" aria-pressed="true" aria-label="Toggle stats and info labels">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 19V9M12 19V5M20 19v-7"/>
-          </svg>
-          <span>Stats</span>
-        </button>
-
-        <div class="still-toggle-row is-secondary">
-          <span id="stillTextureLabel">Background texture</span>
-          <button type="button" class="still-switch" id="stillFieldTextureToggle" role="switch" aria-checked="true" aria-labelledby="stillTextureLabel"></button>
-        </div>
-
-        <div class="still-section-divider" aria-hidden="true"></div>
-
-        <div class="still-toggle-row">
-          <span id="stillThemeRowLabel">Theme</span>
-          <div class="theme-segment" role="group" aria-label="Still Theme">
-            <button type="button" class="theme-seg" data-theme="dark" aria-pressed="true">Dark</button>
-            <button type="button" class="theme-seg" data-theme="bone" aria-pressed="false">Bone</button>
-          </div>
-        </div>
-
-        <div class="still-toggle-row is-secondary">
-          <span id="stillGlassLabel">Ultra-transparent glass</span>
-          <button type="button" class="still-switch" id="stillGlassToggle" role="switch" aria-checked="false" aria-labelledby="stillGlassLabel"></button>
-        </div>
-
-        <!-- Dedicated minimise action — independent of the switches above -->
-        <button type="button" id="uiChromeMinimise" class="minimise-btn" aria-label="Minimise interface for immersion">
-          <svg class="minimise-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>
-          </svg>
-          <span>Minimise interface</span>
-        </button>
+      <div class="timer-presets" role="group" aria-label="Sleep timer presets">
+        <button type="button" data-timer-hours="0" aria-pressed="true">Off</button>
+        <button type="button" data-timer-hours="0.5" aria-pressed="false">30 min</button>
+        <button type="button" data-timer-hours="1" aria-pressed="false">1 h</button>
+        <button type="button" data-timer-hours="2" aria-pressed="false">2 h</button>
       </div>
+    </div>
 
-      <!-- Still Equaliser (open by default; still collapsible) -->
-      <details class="still-panel" id="stillPanel" open>
-        <summary><h2>Still Equaliser</h2></summary>
-        <div class="still-panel-body">
-          <div class="still-eq-row">
-            <label for="stillEqLow">Low</label>
-            <input type="range" id="stillEqLow" min="-12" max="12" step="0.5" value="0" />
+    <div class="controls">
+      <details class="still-panel look-panel" id="lookPanel">
+        <summary><h2>Look</h2></summary>
+        <!-- Still Field + interface controls — theme, visualisation, glass -->
+        <div class="still-field-controls">
+          <h2 class="card-title">Still Field</h2>
+
+          <div class="still-toggle-row">
+            <span id="stillFieldLabel">Field visualisation</span>
+            <button type="button" class="still-switch" id="stillFieldToggle" role="switch" aria-checked="true" aria-labelledby="stillFieldLabel"></button>
           </div>
-          <div class="still-eq-row">
-            <label for="stillEqMid">Mid</label>
-            <input type="range" id="stillEqMid" min="-12" max="12" step="0.5" value="0" />
+
+          <div class="still-field-row">
+            <label for="stillFieldIntensity">Intensity</label>
+            <input type="range" id="stillFieldIntensity" min="0" max="1" step="0.05" value="0.7" />
           </div>
-          <div class="still-eq-row">
-            <label for="stillEqHigh">High</label>
-            <input type="range" id="stillEqHigh" min="-12" max="12" step="0.5" value="0" />
+
+          <!-- Range must match STILL_SPEED_MIN / STILL_SPEED_MAX in js/constants.js -->
+          <div class="still-field-row still-field-row--spaced">
+            <label for="stillFieldSpeed">Speed</label>
+            <input type="range" id="stillFieldSpeed" min="0.7" max="4.8" step="0.05" value="2" />
+          </div>
+
+          <div class="still-toggle-row is-secondary">
+            <span id="stillTextureLabel">Background texture</span>
+            <button type="button" class="still-switch" id="stillFieldTextureToggle" role="switch" aria-checked="true" aria-labelledby="stillTextureLabel"></button>
+          </div>
+
+          <div class="still-section-divider" aria-hidden="true"></div>
+
+          <div class="still-toggle-row">
+            <span id="stillThemeRowLabel">Theme</span>
+            <div class="theme-segment" role="group" aria-label="Still Theme">
+              <button type="button" class="theme-seg" data-theme="dark" aria-pressed="true">Dark</button>
+              <button type="button" class="theme-seg" data-theme="bone" aria-pressed="false">Bone</button>
+            </div>
+          </div>
+
+          <div class="still-toggle-row is-secondary">
+            <span id="stillGlassLabel">Ultra-transparent glass</span>
+            <button type="button" class="still-switch" id="stillGlassToggle" role="switch" aria-checked="false" aria-labelledby="stillGlassLabel"></button>
           </div>
         </div>
+
+        <!-- Still Equaliser (open by default; still collapsible) -->
+        <details class="still-panel" id="stillPanel" open>
+          <summary><h2>Still Equaliser</h2></summary>
+          <div class="still-panel-body">
+            <div class="still-eq-row">
+              <label for="stillEqLow">Low</label>
+              <input type="range" id="stillEqLow" min="-12" max="12" step="0.5" value="0" />
+            </div>
+            <div class="still-eq-row">
+              <label for="stillEqMid">Mid</label>
+              <input type="range" id="stillEqMid" min="-12" max="12" step="0.5" value="0" />
+            </div>
+            <div class="still-eq-row">
+              <label for="stillEqHigh">High</label>
+              <input type="range" id="stillEqHigh" min="-12" max="12" step="0.5" value="0" />
+            </div>
+          </div>
+        </details>
       </details>
 
       <!--
@@ -189,10 +184,16 @@
         Every range here must match the matching STILL_*_MIN / STILL_*_MAX pair
         in js/constants.js, and every default the matching DEFAULTS entry.
       -->
-      <details class="still-panel still-lab" id="labPanel" open>
-        <summary><h2>Field Lab</h2></summary>
+      <details class="still-panel still-lab" id="labPanel">
+        <summary><h2>Show the lab</h2></summary>
         <div class="still-panel-body">
-          <p class="lab-note">Renderer parameters. Changes apply live and persist.</p>
+          <!-- Distinctive Stats control (replaces plain switch for the nerd layer) -->
+          <button type="button" id="stillFieldNerdToggle" class="nerd-card-btn" aria-pressed="false" aria-label="Toggle stats and info labels">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19V9M12 19V5M20 19v-7"/>
+            </svg>
+            <span>Stats</span>
+          </button>
 
           <div class="still-eq-row">
             <div class="lab-label-row">
@@ -258,10 +259,10 @@
           <div class="lab-overlays">
             <div class="lab-label-row">
               <span id="fieldOverlayLabel">Canvas overlays</span>
-              <span class="lab-value" id="fieldOverlayValue" aria-hidden="true">3 of 3</span>
+              <span class="lab-value" id="fieldOverlayValue" aria-hidden="true">1 of 3</span>
             </div>
             <div class="lab-chips" role="group" aria-labelledby="fieldOverlayLabel">
-              <button type="button" class="lab-chip" id="fieldCalloutToggle" aria-pressed="true" aria-label="Node callouts on the field">
+              <button type="button" class="lab-chip" id="fieldCalloutToggle" aria-pressed="false" aria-label="Node callouts on the field">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="5" cy="18" r="2"/><path d="M6.5 16.5 10 13h11"/><path d="M14 6h7v5h-7z"/>
                 </svg>
@@ -273,7 +274,7 @@
                 </svg>
                 <span>Dimensions</span>
               </button>
-              <button type="button" class="lab-chip" id="fieldCodeToggle" aria-pressed="true" aria-label="Source listing on the field">
+              <button type="button" class="lab-chip" id="fieldCodeToggle" aria-pressed="false" aria-label="Source listing on the field">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>
                 </svg>
@@ -293,6 +294,16 @@
         </div>
       </details>
     </div>
+    <aside id="safetyNote" class="safety-note" aria-label="Listening safety" hidden>
+      <p>Keep the volume low. Place the speaker away from the sleeper and at least 2 m from an infant’s cot. Complex Noise is not a medical device.</p>
+      <button type="button" id="safetyDismiss">Dismiss safety note</button>
+    </aside>
+    <button type="button" id="uiChromeMinimise" class="minimise-btn" aria-label="Minimise interface for immersion">
+      <svg class="minimise-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>
+      </svg>
+      <span>Minimise interface</span>
+    </button>
   </main>
 
   <!--
@@ -309,7 +320,7 @@
         <strong>Still Field</strong>
       </div>
       <div style="display:flex;align-items:center;gap:6px">
-        <span class="nerd-hud-health"><i aria-hidden="true"></i><span id="nerdHealth">sampling</span></span>
+        <span class="nerd-hud-health"><i aria-hidden="true"></i><span id="nerdHealth">Measuring</span></span>
         <button type="button" id="nerdFoldBtn" class="nerd-hud-fold" aria-label="Fold stats panel" aria-expanded="true" title="Fold">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 9l6 6 6-6"/>
@@ -511,14 +522,6 @@
       </div>
     </section>
   </aside>
-
-  <!-- Mobile-only Stats launcher (top-left). Hidden when the HUD itself is open. -->
-  <button type="button" id="nerdMobileToggle" class="nerd-mobile-toggle" aria-label="Toggle stats" aria-pressed="false">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 19V9M12 19V5M20 19v-7"/>
-    </svg>
-    <span>Stats</span>
-  </button>
 
   <footer>
     <span>Procedural · Infinite · Offline</span>

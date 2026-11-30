@@ -297,7 +297,7 @@ These are still live and still enforced by the suite and by AGENTS.md.
   field is deliberately alive when paused.
 - The source-listing raster is allocated only while the listing is visible,
   expanded and on a wide viewport. It is released on every path that stops the
-  listing (fold, Stats off, field off, page hidden, `stopLoop`).
+  listing (fold, immersion, Stats off, field off, page hidden, `stopLoop`).
 - Link buffer and grid arrays only ever grow, and they grow in bands (high-water
   mark + round to next sixteen). A density sweep therefore allocates once, not
   once per step of the slider.

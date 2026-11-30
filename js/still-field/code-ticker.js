@@ -185,7 +185,7 @@ export function layoutCodeTicker() {
  * @returns {boolean} whether the listing found anywhere to go
  */
 function findCodeCorner() {
-  if (!settings.code) return false;
+  if (!settings.code || settings.codeSuppressed) return false;
   if (view.w < CODE_MIN_VIEWPORT) return false;
 
   // Folded, the listing is just its header bar — small enough that it always

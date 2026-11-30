@@ -301,3 +301,11 @@ export function codeStages(stats, budgetMs) {
       : '—',
   };
 }
+
+/** Display labels for the renderer health states. */
+export const HEALTH_LABELS = Object.freeze({
+  sampling: 'Measuring',
+  nominal: 'Running smoothly',
+  loaded: 'Working harder',
+  strained: 'Struggling',
+});

@@ -196,6 +196,68 @@ jobs:
       - name: Check
         run: npm run check
 
+  browser-advisory:
+    name: Browser advisory (${{ matrix.browser }})
+    needs: gate
+    if: needs.gate.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve the Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
+
+      - name: Install browser and system dependencies
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps "$BROWSER"
+
+      - name: Install browser system dependencies
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps "$BROWSER"
+
+      - name: Run advisory suite
+        id: suite
+        shell: bash
+        run: node tests/run.mjs 2>&1 | tee "$RUNNER_TEMP/browser-advisory.log"
+
+      - name: Report advisory result
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### $BROWSER advisory"
+            echo "Job: $JOB_STATUS. Suite step: $SUITE_OUTCOME."
+            if [ -f "$RUNNER_TEMP/browser-advisory.log" ]; then
+              grep -E "^${BROWSER}[ :].*passed, .*skipped, .*failed" "$RUNNER_TEMP/browser-advisory.log" || true
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # --------------------------------------------------------------------------
   # The single required status check.
   #

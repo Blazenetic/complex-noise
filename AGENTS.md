@@ -124,12 +124,37 @@ deliberately, update the test in the same commit and say so.
 
 ## Offline releases
 
-Bump `VERSION` in `sw.js` whenever `sw.js` or any shipped HTML, manifest,
-CSS, JS or icon changes. Update the precache list when shipped paths change.
+`VERSION` in `sw.js` is the first 12 hex characters of a SHA-256 over the
+sorted precache paths and their file contents. The worker itself is excluded.
+Update the list when shipped paths change. Run `npm run sw:version -- --write`
+after editing a precached file. Run `npm run sw:version` to print the expected
+value. `npm run check` verifies the version and inventory, and Pages validates
+them again against the packaged `_site` tree.
+
 Keep the worker at the app root and copy it unchanged into the Pages artifact.
-The boot suite compares the installed cache against the shipped file inventory.
-A new worker waits for the Reload control or for all tabs using the old worker
-to close.
+On localhost, opt in with `?sw=1`. A new worker waits for the Reload control
+or for all tabs using the old worker to close. A reload requires an explicit
+click in the accepting tab while playback is paused.
+
+Another tab's acceptance can move a playing tab to the new worker while its
+old JavaScript stays in memory. Any future dynamic `import()` must handle that
+mixed-version case. Keep eager modulepreloads in sync with the import graph.
+
+For an emergency worker retirement, keep the same `sw.js` URL and leave
+`VERSION` and `assets` intact for the artifact check. Replace the normal
+worker handlers with the following. The emergency worker serves through to the
+network and leaves the current page open.
+
+```js
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name.startsWith(cachePrefix)).map(name => caches.delete(name)));
+    await self.registration.unregister();
+  })());
+});
+```
 
 ## CI
 
@@ -179,6 +204,7 @@ js/
   still-field/      the renderer, one module per concern (22 files)
   theme.js          dark ↔ bone theme, and standard ↔ ultra glass
   ui-chrome.js      immersion hide/show of the main controls
+  offline.js        service-worker registration and update state for this tab
   hud.js            the stats panel's strings — pure, and owns no DOM
   app.js            DOM wiring — the only module that touches the app's DOM
 tests/run.mjs       test discovery and CLI
@@ -197,7 +223,7 @@ docs/               product requirements and historical context
 **State modules own state and publish it. `app.js` renders it. Event handlers
 never update the UI directly.**
 
-`audio.js`, `still-field.js`, `theme.js` and `ui-chrome.js` each expose `getState()` and
+`audio.js`, `still-field.js`, `theme.js`, `ui-chrome.js` and `offline.js` expose `getState()` and
 `subscribe(fn)`. `subscribe` fires immediately with the current state snapshot
 and again on every change. `app.js` subscribes and does all DOM writing in those
 callbacks. Every snapshot is an object, so a module can grow a field without
@@ -434,6 +460,10 @@ noise rather than the listening volume.
 
 ## Things that will bite you
 
+- **A previously registered worker can outlive a localhost opt-in.** If local
+  edits look stale, stop all app tabs, unregister the worker in DevTools →
+  Application → Service Workers, and delete the app's `complex-noise:` cache
+  under Cache Storage. Reopen without `?sw=1` for normal live editing.
 - **The play button animates forever.** Playwright's actionability check never
   considers it stable — click it with `{ force: true }` (the tests wrap this as
   `clickPlay`).

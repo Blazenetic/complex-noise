@@ -40,8 +40,8 @@ const opts = parseArgs(process.argv.slice(2));
 const tests = [];
 const registerBrowser = (register, seedRenderer = false) => {
   // Intentional browser errors can be allowed by exact message on one test.
-  register((name, fn, { expectedPageErrors = [] } = {}) => {
-    tests.push({ name, fn, expectedPageErrors, seedRenderer });
+  register((name, fn, { expectedPageErrors = [], allowServiceWorkers = false } = {}) => {
+    tests.push({ name, fn, expectedPageErrors, allowServiceWorkers, seedRenderer });
   });
 };
 const registerNode = register => register(name => tests.push({ name, node: true }));

@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
 import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
 
 /** Register the boot browser cases. */
@@ -20,7 +21,7 @@ export function registerBootCases(test) {
   });
 
   test('boot starts dependency requests while the entry module is in flight', async page => {
-    const context = await page.context().browser().newContext();
+    const context = await page.context().browser().newContext({ serviceWorkers: 'block' });
     try {
       const freshPage = await context.newPage();
       const cdp = await context.newCDPSession(freshPage);
@@ -233,29 +234,64 @@ export function registerBootCases(test) {
         }
       }
     }
+    assertEqual(await page.evaluate(async () => {
+      await window.caches.open('unrelated-test-cache');
+      return Boolean(await navigator.serviceWorker.getRegistration());
+    }), false,
+      'localhost should leave service workers off without an opt-in');
+    await page.goto(new URL('?sw=1', page.url()).href);
     await page.evaluate(() => {
       navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
     });
     await until(page, () => window.offlineWorkerReady, 5000, 'offline worker must activate');
     const cached = await page.evaluate(async () => {
       const names = await window.caches.keys();
-      const keys = await (await window.caches.open(names[0])).keys();
+      const name = names.find(cache => cache.startsWith('complex-noise:'));
+      if (!name) throw new Error('Complex Noise cache was not installed');
+      const keys = await (await window.caches.open(name)).keys();
       return keys.map(key => new URL(key.url).pathname.slice(1)).sort();
     });
     assertEqual(cached.join('\n'), expected.sort().join('\n'), 'installed precache inventory');
 
     await page.context().setOffline(true);
-    await page.goto(new URL('./?offline=1', page.url()).href);
+    await page.goto(new URL('./?sw=1&offline=1', page.url()).href);
     assertEqual(await page.locator('#status').textContent(), 'Ready', 'offline boot status');
     assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'offline page is controlled');
     await page.click('#playBtn', { force: true });
     await until(page, () => window.complexNoiseStill.getIsPlaying()
       && window.complexNoiseStill.getAudioContext().state === 'running', 5000,
     'offline app must start audio');
-  });
+  }, { allowServiceWorkers: true });
+
+  test('offline navigation uses the cache when the server holds the response', async page => {
+    const origin = new URL(page.url()).origin;
+    let held = false;
+    const server = createServer(async (request, response) => {
+      const url = new URL(request.url, origin);
+      if (url.searchParams.has('hold')) {
+        held = true;
+        return;
+      }
+      const upstream = await globalThis.fetch(url);
+      response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('Content-Type') });
+      response.end(new Uint8Array(await upstream.arrayBuffer()));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = `http://127.0.0.1:${server.address().port}/?sw=1`;
+      await page.goto(address);
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await page.goto(address + '&hold=1', { timeout: 10000 });
+      assert(held, 'the navigation must reach the server before falling back');
+      assertEqual(await page.locator('#status').textContent(), 'Ready', 'cached shell boots');
+      assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'worker handled the reload');
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }, { allowServiceWorkers: true });
 
   test('offline update keeps releases coherent on a Pages subpath and reloads only the accepting tab', async page => {
-    const { createServer } = await import('node:http');
     const { Buffer } = await import('node:buffer');
     const origin = new URL(page.url()).origin;
     const path = '/complex-noise/';
@@ -286,13 +322,14 @@ export function registerBootCases(test) {
     const second = await context.newPage();
     try {
       const appUrl = `http://127.0.0.1:${server.address().port}${path}`;
+      const optInUrl = new URL('?sw=1', appUrl).href;
       await page.addInitScript(() => {
         window.cspViolations = [];
         document.addEventListener('securitypolicyviolation', event => {
           window.cspViolations.push(event.effectiveDirective);
         });
       });
-      await page.goto(appUrl);
+      await page.goto(optInUrl);
       await page.evaluate(() => {
         navigator.serviceWorker.ready.then(() => { window.offlineWorkerReady = true; });
       });
@@ -300,7 +337,7 @@ export function registerBootCases(test) {
       const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
       assertEqual(scope, appUrl, 'worker scope is relative to the app');
       await page.reload();
-      await second.goto(appUrl);
+      await second.goto(optInUrl);
       await page.evaluate(async () => {
         await window.caches.open('sibling-pages-cache');
         await window.caches.open(`complex-noise:${location.origin}/other/:assets:1`);
@@ -313,8 +350,21 @@ export function registerBootCases(test) {
       const update = page.locator('#offlineUpdate');
       await update.waitFor({ state: 'visible' });
       assertEqual(await update.textContent(), 'Update ready · Pause to reload', 'playing update label');
+      assertEqual(await page.getByRole('status').filter({ hasText: 'Complex Noise update ready.' }).count(), 1,
+        'the waiting worker is announced politely');
       assert(await update.isDisabled(), 'updates cannot interrupt playback');
       assert(await page.evaluate(() => window.complexNoiseStill.getIsPlaying()), 'update leaves playback running');
+
+      await page.evaluate(async () => (await import('/complex-noise/js/still-field.js')).setStillFieldNerd(true));
+      for (const width of [521, 600]) {
+        await page.setViewportSize({ width, height: 844 });
+        const button = await update.boundingBox();
+        const header = await page.locator('header').boundingBox();
+        const hud = await page.locator('#nerdHud').boundingBox();
+        assert(button.x >= hud.x + hud.width && button.x + button.width <= width,
+          `update control fits beside Stats at ${width}px`);
+        assert(button.y + button.height <= header.y, `update control clears the title at ${width}px`);
+      }
 
       await second.reload();
       assertEqual(await second.locator('#fixtureRelease').textContent(), '1', 'waiting update pins the old shell');
@@ -350,7 +400,7 @@ export function registerBootCases(test) {
       await second.close();
       await new Promise(resolve => server.close(resolve));
     }
-  });
+  }, { allowServiceWorkers: true });
 }
 
 /** Register the theme and stats browser cases. */

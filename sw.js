@@ -1,4 +1,4 @@
-const VERSION = '1';
+const VERSION = '6e69ff83d9c4';
 const scope = self.registration.scope;
 const cachePrefix = `complex-noise:${scope}:assets:`;
 const cacheName = cachePrefix + VERSION;
@@ -18,6 +18,7 @@ const assets = [
   'js/constants.js',
   'js/hud.js',
   'js/noise.js',
+  'js/offline.js',
   'js/still-field.js',
   'js/still-field/audio-metrics.js',
   'js/still-field/callout-content.js',
@@ -70,8 +71,10 @@ self.addEventListener('message', event => {
 
 async function navigate(request) {
   const snapshot = await caches.match(shell, { cacheName });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
   try {
-    const response = await fetch(request, { cache: 'no-cache' });
+    const response = await fetch(request, { cache: 'no-cache', signal: controller.signal });
     if (!snapshot) return response;
     // While a new worker waits, the active worker must serve its own HTML
     // alongside its precached, unversioned module URLs.
@@ -80,6 +83,8 @@ async function navigate(request) {
     }
   } catch (error) {
     if (!snapshot) throw error;
+  } finally {
+    clearTimeout(timeout);
   }
   return snapshot;
 }

@@ -1905,6 +1905,25 @@ html:not([data-ui-chrome="hidden"]) footer {
   font: inherit;
 }
 
+.offline-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (521px <= width <= 600px) {
+  html:not([data-ui-chrome="hidden"]) #offlineUpdate {
+    /* Keep a row above the title, to the right of the floating Stats panel. */
+    position: static;
+    order: -1;
+    align-self: flex-end;
+    max-width: calc(100% - 330px);
+  }
+}
+
 @media (max-width: 520px) {
   html:not([data-ui-chrome="hidden"]) #offlineUpdate {
     /* Sit below the mobile Stats card without covering its controls. */

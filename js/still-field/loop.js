@@ -42,6 +42,7 @@ import { layoutCodeTicker, drawCodeTicker, isCodeVisible, forgetCodeTicker } fro
 
 /** Longest timestep we will integrate in one go, after a stall or a hidden tab. */
 const MAX_STEP_S = 0.1;
+const IDLE_FPS = 15;
 
 /**
  * The trail's fill. Opaque black, and constant — see the note in `draw()` for
@@ -75,7 +76,7 @@ function frame(nowMs) {
   // The one-ms tolerance absorbs timestamp jitter. Skip missed slots after a
   // stall rather than rendering a burst to catch up; simulation still uses the
   // actual elapsed time below, never this scheduling clock.
-  const frameInterval = 1000 / settings.fps;
+  const frameInterval = 1000 / (settings.idle ? IDLE_FPS : settings.fps);
   const elapsed = nowMs - lastDrawMs;
   if (elapsed < frameInterval - 1) return;
 
@@ -95,11 +96,12 @@ function frame(nowMs) {
   clock.drift += adt;
   clock.real += dt;
 
-  const instrumented = settings.nerd;
+  const instrumented = settings.nerd && !settings.idle;
+  const prepareInfo = instrumented && !infoFailed && Boolean(surfaces.infoCtx);
   const workStart = instrumented ? performance.now() : 0;
-  update(adt, dt);
+  update(adt, dt, instrumented, prepareInfo);
   const afterUpdate = instrumented ? performance.now() : 0;
-  draw(adt, dt, instrumented, afterUpdate, smoothK);
+  draw(adt, dt, instrumented, prepareInfo, afterUpdate, smoothK);
 
   if (instrumented) {
     telemetry.frameMs += (performance.now() - workStart - telemetry.frameMs) * smoothK;
@@ -108,7 +110,7 @@ function frame(nowMs) {
 }
 
 /** Advance the simulation: audio in, node state and the spatial grid out. */
-function update(adt, dt) {
+function update(adt, dt, collectGraph, prepareInfo) {
   const m = getStillAudioMetrics();
   // Weight overall a little higher so brown/pink still feed the cyan spark
   // ramp; white remains the liveliest, but the gap is smaller.
@@ -122,11 +124,11 @@ function update(adt, dt) {
 
   // Callout envelopes are per-node but their coefficients are per-frame, so
   // they are computed once here and applied inside the node step.
-  if (!infoFailed) beginCalloutFrame(dt);
-  stepNodes(adt, dt, audioBoost, m.overall, settings.nerd, !infoFailed);
+  if (prepareInfo && settings.callouts) beginCalloutFrame(dt);
+  stepNodes(adt, dt, audioBoost, m.overall, collectGraph, prepareInfo && settings.callouts);
 }
 
-function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
+function draw(adt, dt, instrumented, prepareInfo, tAfterUpdate, smoothK) {
   const ctx = surfaces.fieldCtx;
   const nodes = population.nodes;
   const n = nodes.length;
@@ -155,7 +157,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
   ctx.fillRect(0, 0, view.w, view.h);
   ctx.globalCompositeOperation = 'source-over';
 
-  drawLinks(ctx, nodes, n, adt, !infoFailed);
+  drawLinks(ctx, nodes, n, adt, instrumented, prepareInfo);
   const tAfterLinks = instrumented ? performance.now() : 0;
 
   drawNodes(ctx, nodes, n);
@@ -166,7 +168,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
 
   // A failed info canvas stays disabled for this page. Core field painting
   // and the HUD's frame and graph counters continue on subsequent frames.
-  if (settings.nerd && !infoFailed && surfaces.infoCtx) {
+  if (prepareInfo) {
     try {
       drawInfoLayer(nodes, n, dt);
       surfaces.infoCleared = false;
@@ -184,7 +186,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
     }
   }
 
-  if (!settings.nerd || infoFailed || !surfaces.infoCtx) {
+  if (!prepareInfo || infoFailed) {
     telemetry.labels = 0;
     telemetry.edgeLabels = 0;
     telemetry.edgeSlots = 0;
@@ -253,12 +255,12 @@ export function stopLoop() {
 
 export function startLoop() {
   if (rafId) return;
-  if (!settings.enabled) return;
+  if (!settings.enabled || settings.night) return;
   if (document.visibilityState === 'hidden') return;
   // Reset the clock so the first step after a pause is a normal one rather than
   // however long the app sat idle.
   lastFrameMs = performance.now();
-  lastDrawMs = lastFrameMs - 1000 / settings.fps;
+  lastDrawMs = lastFrameMs - 1000 / (settings.idle ? IDLE_FPS : settings.fps);
   rafId = requestAnimationFrame(frame);
 }
 

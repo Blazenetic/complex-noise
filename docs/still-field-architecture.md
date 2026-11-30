@@ -311,6 +311,28 @@ These are still live and still enforced by the suite and by AGENTS.md.
   stops edge annotation and callout preparation, and `stats.js` reads the
   failure flag for the HUD. Core field painting and graph metrics continue.
 
+### Playback idle and Night
+
+During playback, trusted pointer, keyboard, wheel and control input resets a
+five-minute deadline. The Still Field façade tracks the deadline in memory.
+When it expires, the loop draws at 15 fps, skips timing and graph collection,
+and skips callout and edge preparation and info paint. The HUD stops sampling
+and the listing raster is released. Input or the end of playback restores the
+configured cap and overlays. The loop still uses native animation-frame
+callbacks to schedule its draws.
+
+Night is a session-only chrome state reached from the minimised controls.
+The façade suspends the field loop and clears both canvases while Night is
+active. The UI hides the texture and HUD, and the compact transport continues
+to render the audio engine's current status. Exit Night mode or Escape returns
+to the minimised controls with the saved field settings and current playback.
+
+Use `npm run profile:still-field -- --playback` for matched native desktop and
+phone-sized playback scenarios. The idle scenario advances the deadline check
+only, leaving the measured animation and audio clocks native. Use
+`PROFILE_ROOT` to compare another revision. Frame and callback counts are
+browser measurements.
+
 ---
 
 ## What this document deliberately does not cover

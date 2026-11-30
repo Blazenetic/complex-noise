@@ -1,4 +1,4 @@
-import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
+import { assert, assertEqual, clickPlay, storage, until } from '../lib/helpers.mjs';
 
 /** Register the field browser cases. */
 export function registerFieldCases(test) {
@@ -634,7 +634,7 @@ export function registerFieldCases(test) {
     const expected = [
       'getState', 'subscribe',
       'initStillField', 'initStillFieldNodes', 'startStillFieldLoop', 'handleResize',
-      'handleOverlayPointer', 'refreshThemeColors', 'setLabelKeepOuts',
+      'handleOverlayPointer', 'noteActivity', 'endIdleTracking', 'setNightFieldSuppressed', 'refreshThemeColors', 'setLabelKeepOuts',
       'getStillFieldStats', 'getStillAudioMetrics', 'getStillEnergy',
       'getStillFieldEnabled', 'getStillFieldIntensity', 'getStillFieldSpeed',
       'getStillFieldNerd', 'getStillFieldTexture', 'getStillFieldCode',
@@ -796,6 +796,69 @@ export function registerFieldCases(test) {
       assertEqual(fills.map(fill => fill.x).sort((a, b) => a - b).join(','),
         '0,1,2,3,4,5,6,7,8,9,10,11', 'every eligible node should paint exactly once, including nodes beyond the glow cap');
     }
+  });
+
+  test('playback idle caps the field and releases info work until trusted input or pause', async page => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await enableInfo(page, { callouts: true, code: true });
+    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldFps(45));
+    await page.clock.install();
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getAudioState().isPlaying
+      && window.complexNoiseStill.getFieldStats().rasterBytes > 0,
+    5000, 'playback and listing should be active');
+
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1000);
+    await page.keyboard.press('Shift');
+    const saved = await page.evaluate(() => JSON.stringify(localStorage));
+    await page.clock.fastForward(299_999);
+    const idle = () => page.evaluate(() => window.complexNoiseStill.getFieldState().idle);
+    assertEqual(await idle(), false, 'playback must remain active through the last millisecond');
+    await page.clock.fastForward(1);
+    assertEqual(await idle(), true, 'five minutes without input should enter idle');
+    assert(await page.locator('#nerdHud').isHidden(), 'idle should suspend the HUD');
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new window.PointerEvent('pointermove'));
+      const field = document.querySelector('#stillField').getContext('2d');
+      const info = document.querySelector('#stillFieldInfo').getContext('2d');
+      window.idlePaint = { frames: 0, infoClears: 0 };
+      const fill = field.fillRect;
+      const clear = info.clearRect;
+      field.fillRect = function (...args) {
+        window.idlePaint.frames++;
+        return fill.apply(this, args);
+      };
+      info.clearRect = function (...args) {
+        window.idlePaint.infoClears++;
+        return clear.apply(this, args);
+      };
+    });
+    assertEqual(await idle(), true, 'synthetic input should not reset the idle deadline');
+    await page.clock.runFor(2000);
+    const paint = () => page.evaluate(() => ({
+      ...window.idlePaint, raster: window.complexNoiseStill.getFieldStats().rasterBytes,
+      edgeSlots: window.complexNoiseStill.getFieldStats().edgeSlots,
+    }));
+    const quiet = await paint();
+    assert(Math.abs(quiet.frames - 30) <= 1, 'idle should draw 15 frames per second');
+    assertEqual(quiet.infoClears, 0, 'idle should skip the info pass');
+    assertEqual(quiet.raster, 0, 'idle should release the listing raster');
+    assertEqual(quiet.edgeSlots, 0, 'idle should hold no edge annotation slots');
+
+    await page.mouse.move(200, 400);
+    assertEqual(await idle(), false, 'trusted pointer movement should restore immediately');
+    await page.clock.runFor(2000);
+    const restored = await paint();
+    assert(Math.abs(restored.frames - quiet.frames - 90) <= 1, 'input should restore the 45 fps preference');
+    assert(restored.raster > 0 && restored.infoClears > 0, 'input should restore the listing and info paint');
+    assert(await page.locator('#nerdHud').isVisible(), 'input should restore the HUD');
+    await page.clock.fastForward(298_000);
+    assertEqual(await idle(), true, 'the renewed input deadline should expire');
+    await page.evaluate(async () => (await import('/js/audio.js')).stop(true));
+    assertEqual(await idle(), false, 'playback ending without input should restore the field');
+    assertEqual(await page.evaluate(() => JSON.stringify(localStorage)), saved, 'idle must never persist');
   });
 
   test('Still Field frame cap preserves cadence across display refresh rates', async page => {

@@ -61,9 +61,10 @@ export const LINK_ATTACK_RATE = LINK_ATTACK;
  * @param {Array<object>} nodes
  * @param {number} n
  * @param {number} adt animation timestep, in seconds
+ * @param {boolean} collectGraph whether to gather graph telemetry
  * @param {boolean} prepareInfo whether info annotations can still be drawn
  */
-export function drawLinks(ctx, nodes, n, adt, prepareInfo) {
+export function drawLinks(ctx, nodes, n, adt, collectGraph, prepareInfo) {
   const linkState = population.links;
   const linkRadius = world.linkRadius;
   const zWorld = world.zWorld;
@@ -82,8 +83,7 @@ export function drawLinks(ctx, nodes, n, adt, prepareInfo) {
   let batchKey = -1;
   let pathOpen = false;
 
-  const collectEdges = settings.nerd;
-  const trackDimensions = collectEdges && prepareInfo && settings.edges;
+  const trackDimensions = collectGraph && prepareInfo && settings.edges;
   if (trackDimensions) beginEdgeLabelFrame();
   const edgeCap = trackDimensions ? edgeSlotCapacity() : 0;
   let sampleTaken = false;
@@ -197,7 +197,7 @@ export function drawLinks(ctx, nodes, n, adt, prepareInfo) {
           ctx.lineTo(bx, by);
           drawn++;
 
-          if (!collectEdges || distance <= 0) continue;
+          if (!collectGraph || distance <= 0) continue;
 
           // Per-node graph telemetry. Four increments and two comparisons on
           // values the renderer has already computed — this is what feeds the

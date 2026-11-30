@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
-import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
+import { assert, assertEqual, clickPlay, storage, until } from '../lib/helpers.mjs';
 
 /** Register the boot browser cases. */
 export function registerBootCases(test) {
@@ -610,6 +610,75 @@ export function registerMobileCases(test) {
     await page.keyboard.press('Enter');
     assertEqual(await page.evaluate(() => document.activeElement.id), 'uiChromeMinimise',
       'Show controls must return focus to the full interface');
+  });
+
+  test('Night preserves playback, focus, scroll and field preferences across exit and reload', async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(async () => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldNerd(true);
+      field.setStillFieldCallouts(true);
+    });
+    await clickPlay(page);
+    await until(page, () => window.complexNoiseStill.getAudioState().isPlaying, 5000, 'playback must start');
+    await page.click('#uiChromeMinimise');
+    const scroll = await page.evaluate(() => window.scrollY);
+    assert(scroll > 0, 'minimising should preserve a scrolled mobile reading position');
+    const night = page.locator('#nightToggle');
+    const play = page.locator('#minimisedPlayBtn');
+    const mode = () => page.locator('html').getAttribute('data-ui-chrome');
+    const status = async () => assertEqual(await page.locator('#minimisedStatus').textContent(),
+      await page.evaluate(() => window.complexNoiseStill.getAudioState().status),
+      'Night status should mirror playback state');
+    const saved = await page.evaluate(() => JSON.stringify(localStorage));
+
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    assertEqual(await mode(), 'night', 'keyboard should enter Night from the minimised controls');
+    assertEqual(await night.textContent(), 'Exit Night mode', 'the exit should be discoverable');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'nightToggle', 'the exit should retain focus');
+    assert(await page.locator('#uiChromeToggle').isHidden(), 'full restore should be hidden in Night');
+    assert(await page.locator('#nerdHud').isHidden(), 'Night should hide Stats');
+    assert(await page.locator('.still-texture').isHidden(), 'Night should hide the texture');
+    assertEqual(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
+      'rgb(0, 0, 0)', 'Night should have a black background');
+    assertEqual(await play.getAttribute('aria-label'), 'Pause noise', 'entering Night should keep playback running');
+    await status();
+
+    const readClock = () => page.evaluate(() => window.complexNoiseStill.getFieldStats().realClock);
+    const stopped = await readClock();
+    await page.clock.runFor(500);
+    assertEqual(await readClock(), stopped, 'Night should stop rendering');
+    const touch = await page.context().newCDPSession(page);
+    const box = await night.boundingBox();
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    assertEqual(await mode(), 'hidden', 'tapping Exit should restore immersion');
+    assertEqual(await play.getAttribute('aria-label'), 'Pause noise', 'leaving Night should keep playback running');
+    await until(page, value => window.complexNoiseStill.getFieldStats().realClock > value,
+      3000, 'leaving Night should resume field frames', stopped);
+    assertEqual(await page.evaluate(() => window.scrollY), scroll, 'Night should preserve the scroll offset');
+
+    await night.click({ force: true });
+    await play.click({ force: true });
+    assertEqual(await play.getAttribute('aria-label'), 'Play noise', 'Night transport should pause');
+    await status();
+    await play.click({ force: true });
+    await until(page, () => window.complexNoiseStill.getAudioState().isPlaying, 5000, 'Night transport should play');
+    await page.keyboard.press('Escape');
+    assertEqual(await mode(), 'hidden', 'Escape should leave Night for immersion');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'nightToggle', 'Escape should return focus to Night entry');
+    await night.click({ force: true });
+    assertEqual(await page.evaluate(() => JSON.stringify(localStorage)), saved, 'Night should preserve stored preferences');
+    await page.reload();
+    await until(page, () => window.complexNoiseStill, 3000, 'app should boot after reload');
+    assertEqual(await mode(), 'hidden', 'reload should restore saved immersion without Night');
+    await page.keyboard.press('Escape');
+    assertEqual(await mode(), 'visible', 'normal immersion escape should still restore the controls');
+    assert(await page.locator('#nerdHud').isVisible(), 'saved Stats should return with the controls');
   });
 
   test('mobile viewport permits browser zoom', async page => {

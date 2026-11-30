@@ -41,7 +41,7 @@ function readFps() {
 /**
  * Live settings. Read from anywhere, written only by this module.
  *
- * The last three are session-only: a fold is a "not right now", not a
+ * The fields below the persisted preferences are session-only: a fold is a "not right now", not a
  * preference, and reloading should return to the useful default rather than to
  * whatever state you left a panel in last night.
  */
@@ -80,6 +80,8 @@ export const settings = {
    */
   codeFolded: false,
   codeSuppressed: false,
+  idle: false,
+  night: false,
 };
 
 // ----------------------------------------------------------
@@ -98,7 +100,7 @@ const listeners = new Set();
  * @returns {{enabled: boolean, intensity: number, speed: number, nerd: boolean,
  *   texture: boolean, nerdView: string, nerdFolded: boolean, density: number,
  *   reach: number, trail: number, depth: number, dwell: number, fps: number,
- *   code: boolean, codeFolded: boolean, callouts: boolean, edges: boolean}}
+ *   code: boolean, codeFolded: boolean, callouts: boolean, edges: boolean, idle: boolean}}
  */
 export function getState() {
   return {
@@ -119,6 +121,7 @@ export function getState() {
     codeFolded: settings.codeFolded,
     callouts: settings.callouts,
     edges: settings.edges,
+    idle: settings.idle,
   };
 }
 
@@ -246,4 +249,14 @@ export function setCodeSuppressed(suppressed) {
 /** Session-only. */
 export function setCodeFolded(folded) {
   settings.codeFolded = Boolean(folded);
+}
+
+/** Apply the temporary playback idle policy. */
+export function setIdle(idle) {
+  settings.idle = idle;
+}
+
+/** Suspend rendering for the session-only Night chrome state. */
+export function setNight(night) {
+  settings.night = night;
 }

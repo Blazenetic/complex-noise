@@ -8,7 +8,8 @@ const TEST_TIMEOUT_MS = 60_000;
 
 /** Run the selection and report results in discovery order. */
 export async function runSuite(selected, opts, root, rendererSeed) {
-  const browser = selected.some(entry => !entry.node)
+  const runnable = selected.filter(entry => !entry.skipReason);
+  const browser = runnable.some(entry => !entry.node)
     ? await startBrowserSuite(root, opts, rendererSeed)
     : undefined;
 
@@ -30,12 +31,12 @@ export async function runSuite(selected, opts, root, rendererSeed) {
   const queue = [];
   for (let pass = 0; pass < opts.repeat; pass++) {
     for (let i = 0; i < selected.length; i++) {
-      queue.push({ index: i, pass, ...selected[i] });
+      if (!selected[i].skipReason) queue.push({ index: i, pass, ...selected[i] });
     }
   }
 
   /** Results indexed by `selected` position, so output order never depends on timing. */
-  const results = selected.map(t => ({ name: t.name, runs: [] }));
+  const results = selected.map(t => ({ name: t.name, skipReason: t.skipReason, runs: [] }));
   let cursor = 0;
 
   async function runOne(entry) {
@@ -45,6 +46,13 @@ export async function runSuite(selected, opts, root, rendererSeed) {
       // A wedged Playwright call can also hang teardown. Exit the runner so no
       // worker can continue with an outstanding test or a half-closed context.
       writeSync(2, `\n✗ ${entry.name}, run ${entry.pass + 1}${seedDetail}: 60 s deadline exceeded (including setup and cleanup)\n`);
+      for (const result of results) {
+        const failed = result.runs.find(run => !run.ok);
+        if (failed) writeSync(2, `  ✗ ${result.name}\n      ${failed.error.replaceAll('\n', '\n      ')}\n`);
+      }
+      const completed = results.flatMap(result => result.runs);
+      const passed = completed.filter(run => run.ok).length;
+      writeSync(2, `${opts.browser} (runs before abort): ${passed} passed, ${(selected.length - runnable.length) * opts.repeat} skipped, ${completed.length - passed + 1} failed, ${queue.length - completed.length - 1} unfinished\n`);
       process.exit(1);
     }, TEST_TIMEOUT_MS);
 
@@ -78,6 +86,10 @@ export async function runSuite(selected, opts, root, rendererSeed) {
   let passed = 0;
   const failures = [];
   for (const result of results) {
+    if (result.skipReason) {
+      console.log(`  – ${result.name} (skipped: ${result.skipReason})`);
+      continue;
+    }
     const failed = result.runs.filter(r => !r.ok);
     // Slowest run is the honest figure: it is the one setting the wall-clock floor.
     const ms = Math.max(...result.runs.map(r => r.ms));
@@ -94,7 +106,7 @@ export async function runSuite(selected, opts, root, rendererSeed) {
 
   const wall = ((Date.now() - wallStart) / 1000).toFixed(1);
   const repeated = opts.repeat > 1 ? ` × ${opts.repeat} passes` : '';
-  console.log(`\n${passed}/${results.length} passed in ${wall}s`
+  console.log(`\n${opts.browser}: ${passed} passed, ${selected.length - runnable.length} skipped, ${failures.length} failed in ${wall}s`
     + ` (${workers} worker${workers === 1 ? '' : 's'}${repeated})`);
   if (failures.length) {
     console.log(`failed: ${failures.join(', ')}`);

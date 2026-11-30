@@ -1,16 +1,21 @@
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { startServer } from './server.mjs';
+
+export const browserTypes = { chromium, firefox, webkit };
 
 /** Start the shared browser and server. Each case receives a fresh context. */
 export async function startBrowserSuite(root, opts, rendererSeed) {
   const server = await startServer(root);
   let browser;
   try {
-    browser = await chromium.launch({
-      headless: !opts.headed,
-      executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
-      args: ['--autoplay-policy=no-user-gesture-required'],
-    });
+    const launchOptions = { headless: !opts.headed };
+    if (opts.browser === 'chromium') {
+      launchOptions.executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
+      launchOptions.args = ['--autoplay-policy=no-user-gesture-required'];
+    } else if (opts.browser === 'firefox') {
+      launchOptions.firefoxUserPrefs = { 'media.autoplay.default': 0 };
+    }
+    browser = await browserTypes[opts.browser].launch(launchOptions);
   } catch (error) {
     await server.close();
     throw error;
@@ -34,6 +39,7 @@ export async function startBrowserSuite(root, opts, rendererSeed) {
 async function runBrowserCase(browser, origin, rendererSeed, entry) {
   let context;
   const pageErrors = [];
+  const pendingConsoleErrors = [];
   const errors = [];
   try {
     context = await browser.newContext({
@@ -43,7 +49,21 @@ async function runBrowserCase(browser, origin, rendererSeed, entry) {
     });
     const page = await context.newPage();
     page.errors = pageErrors;
-    page.on('console', m => { if (m.type() === 'error') pageErrors.push(m.text()); });
+    page.on('console', message => {
+      if (message.type() !== 'error') return;
+      const text = message.text();
+      const index = pageErrors.push(text) - 1;
+      const arg = message.args().at(-1);
+      // Firefox can render an Error argument as just "Error". Read its stack
+      // from the argument so exact-message checks can still verify it.
+      if (arg && /(?:^| )Error$/.test(text)) {
+        const readStack = arg.evaluate(value => value instanceof Error ? value.stack : null)
+          .then(stack => {
+            if (stack) pageErrors[index] = text.slice(0, -'Error'.length) + stack;
+          }).catch(() => { /* Keep the original error text if the page navigated. */ });
+        pendingConsoleErrors.push(readStack);
+      }
+    });
     page.on('pageerror', e => pageErrors.push(`pageerror: ${e.message}`));
 
     if (entry.seedRenderer) {
@@ -64,6 +84,7 @@ async function runBrowserCase(browser, origin, rendererSeed, entry) {
     errors.push(err.message);
   } finally {
     try {
+      await Promise.all(pendingConsoleErrors);
       await context?.close();
     } catch (err) {
       errors.push(`context cleanup: ${err.message}`);

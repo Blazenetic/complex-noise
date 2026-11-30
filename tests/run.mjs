@@ -7,6 +7,8 @@ import { registerFieldCases } from './cases/field.mjs';
 import { registerHudCases } from './cases/hud.mjs';
 import { registerPersistenceCases, registerStorageRecoveryCases } from './cases/storage.mjs';
 import { registerFieldAndHudUnits, registerNoiseUnits } from './cases/unit.mjs';
+import { browserTypes } from './lib/browser.mjs';
+import { browserSkips } from './lib/browser-skips.mjs';
 import { runSuite } from './lib/worker-pool.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,9 +20,12 @@ if (!seedText.trim() || !Number.isFinite(seedNumber)) {
 }
 const RENDERER_SEED = seedNumber >>> 0;
 
-/** `--flag`, `--key=value` and `-t value` in one small pass. */
+/** Parse flags in both `--key=value` and `--key value` form. */
 function parseArgs(argv) {
-  const opts = { headed: false, list: false, filter: '', workers: 0, repeat: 1 };
+  const opts = {
+    headed: false, list: false, filter: '', workers: 0, repeat: 1,
+    browser: process.env.BROWSER ?? 'chromium',
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const eq = arg.indexOf('=');
@@ -28,6 +33,7 @@ function parseArgs(argv) {
     const value = eq > 0 ? arg.slice(eq + 1) : argv[i + 1];
     if (arg === '--headed') opts.headed = true;
     else if (arg === '--list') opts.list = true;
+    else if (key === 'browser') { opts.browser = value; if (eq < 0) i++; }
     else if (key === 'filter' || arg === '-t') { opts.filter = value || ''; if (eq < 0) i++; }
     else if (key === 'workers') { opts.workers = Number(value) || 0; if (eq < 0) i++; }
     else if (key === 'repeat') { opts.repeat = Math.max(1, Number(value) || 1); if (eq < 0) i++; }
@@ -36,6 +42,10 @@ function parseArgs(argv) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+if (!Object.hasOwn(browserTypes, opts.browser)) {
+  console.error(`Invalid browser ${JSON.stringify(opts.browser ?? '')}. Use chromium, firefox or webkit with --browser or BROWSER.`);
+  process.exit(1);
+}
 
 const tests = [];
 const registerBrowser = (register, seedRenderer = false) => {
@@ -62,9 +72,14 @@ registerBrowser(registerStorageRecoveryCases);
 registerBrowser(registerTouchTargetCases);
 
 const selected = tests.filter(t => !opts.filter || t.name.includes(opts.filter));
+for (const test of selected) {
+  if (!test.node) test.skipReason = browserSkips[opts.browser]?.get(test.name);
+}
 
 if (opts.list) {
-  for (const t of tests) console.log(t.name);
+  for (const t of selected) {
+    console.log(t.skipReason ? `${t.name} [skip on ${opts.browser}: ${t.skipReason}]` : t.name);
+  }
   process.exit(0);
 }
 

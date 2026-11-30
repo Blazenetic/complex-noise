@@ -51,6 +51,8 @@ npm start           # serves on http://localhost:8123
 ```bash
 npm ci                          # install the exact locked development dependencies
 npm test                        # headless browser and Node suite, ~15s
+npm test -- --browser=firefox   # use Firefox for the browser cases
+BROWSER=webkit npm test         # use WebKit for the browser cases
 npm test -- --filter=colour     # only tests whose name contains "colour"
 npm test -- --workers=1         # serialise, e.g. when bisecting a flake
 npm test -- --repeat=20         # run the selection 20x to hunt a flake
@@ -64,10 +66,16 @@ npm run profile:still-field -- --churn          # interaction churn only
 npm run profile:still-field -- --churn --dpr=2  # largest transcript raster
 ```
 
-`tests/run.mjs` discovers cases in `tests/cases/`. Browser cases drive real
-Chromium against the app and start their own server on a free port. The direct
-module cases in `tests/cases/unit.mjs` run under Node and can also be run with
-`node --test tests/cases/unit.mjs`.
+`tests/run.mjs` discovers cases in `tests/cases/` and starts a local server on a
+free port for browser cases. The default engine is Chromium. Select
+`chromium`, `firefox` or `webkit` with `BROWSER` or `--browser` (the flag takes
+precedence). Install the selected Playwright browser with
+`npx playwright install <browser>` and use `--with-deps` on supported Linux
+hosts that need system libraries. Each run reports passes, skips and failures.
+The exact case names and reasons for engine-specific skips are in
+[`tests/lib/browser-skips.mjs`](tests/lib/browser-skips.mjs). The direct module
+cases in `tests/cases/unit.mjs` run under Node for every engine selection and can
+also be run with `node --test tests/cases/unit.mjs`.
 
 `tests/profile-still-field.mjs` is the repeatable performance harness. It warms
 each scenario for eight seconds, samples the renderer's smoothed telemetry 48
@@ -187,6 +195,11 @@ check for code changes on PRs and pushes to `main`. Manual runs always test.
   without rewriting history.
   A skip marker on `main` skips deployment too. Run `CI` manually on
   `main` to test and deploy it.
+- **Firefox and WebKit are advisory.** Both Ubuntu jobs follow the same change
+  gate, cache their browser binaries by Playwright version and engine, and
+  provide a virtual output device for the native audio graph.
+  Check each job's summary and log for failures. The required `CI` check and
+  Pages packaging and deployment use the Chromium smoke test result.
 - **Pages ships the tested commit.** After Browser smoke tests and `CI` pass
   on a push or manual run on `main`, `Package GitHub Pages` stages and
   uploads `_site`. `Deploy GitHub Pages` checks whether the current tip has

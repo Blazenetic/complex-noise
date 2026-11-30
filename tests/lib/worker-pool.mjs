@@ -19,9 +19,13 @@ export async function runSuite(selected, opts, root, rendererSeed) {
    * startup than it wins back. Four is plenty: the wall time floor is the single
    * longest test, not the pool size.
    */
+  // Ubuntu WebKit lost pages during concurrent canvas and multi-tab tests.
+  // Keep those cases enabled and run them serially unless the caller opts in
+  // to a larger pool.
+  const defaultWorkers = opts.browser === 'webkit' ? 1 : Math.min(4, availableParallelism());
   const workers = opts.headed
     ? 1
-    : Math.max(1, opts.workers || Number(process.env.TEST_WORKERS) || Math.min(4, availableParallelism()));
+    : Math.max(1, opts.workers || Number(process.env.TEST_WORKERS) || defaultWorkers);
 
   /**
    * The queue every worker pulls from. Repeats are expanded into it rather than

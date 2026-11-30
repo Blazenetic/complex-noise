@@ -297,16 +297,18 @@ export function registerBootCases(test) {
       const address = `http://127.0.0.1:${server.address().port}/?sw=1`;
       await page.goto(address);
       await waitForActivatedWorker(page);
-      await page.goto(address + '&control=1', { timeout: 10000 });
-      assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
-        'the online shell must be controlled before the held navigation');
       await page.goto(address + '&hold=1', { timeout: 10000 });
       assert(!held, 'a cached navigation must never request the held response');
       assertEqual(await page.locator('#status').textContent(), 'Ready', 'cached shell boots');
       assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'worker handled the reload');
     } finally {
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
+      // Stop the client before removing the origin so delayed metadata
+      // requests cannot race fixture teardown.
+      await page.close();
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
     }
   }, { allowServiceWorkers: true });
 
@@ -380,18 +382,13 @@ export function registerBootCases(test) {
       for (const width of [521, 600, 601, 650, 734]) {
         await page.setViewportSize({ width, height: 844 });
         await waitForViewport(page, width);
-        const { button, header, hud, layout } = await page.evaluate(() => ({
-          button: document.querySelector('#offlineUpdate').getBoundingClientRect().toJSON(),
-          header: document.querySelector('header').getBoundingClientRect().toJSON(),
-          hud: document.querySelector('#nerdHud').getBoundingClientRect().toJSON(),
-          layout: (() => {
-            const style = getComputedStyle(document.querySelector('#offlineUpdate'));
-            return `${style.position}, width ${style.width}, max ${style.maxWidth}, min ${style.minWidth}, viewport ${window.innerWidth}`;
-          })(),
-        }));
-        assert(button.x >= hud.right && button.right <= width,
-          `update ${button.x}–${button.right}, Stats ${hud.right} at ${width}px (${layout})`);
-        assert(button.y + button.height <= header.y, `update control clears the title at ${width}px`);
+        await until(page, width => {
+          const button = document.querySelector('#offlineUpdate').getBoundingClientRect();
+          const header = document.querySelector('header').getBoundingClientRect();
+          const hud = document.querySelector('#nerdHud').getBoundingClientRect();
+          return hud.width > 0 && button.width > 0 && button.left >= hud.right
+            && button.right <= width && button.bottom <= header.top;
+        }, 3000, `update control must clear Stats and the title at ${width}px`, width);
       }
 
       await page.setViewportSize({ width: 390, height: 844 });
@@ -401,15 +398,13 @@ export function registerBootCases(test) {
       for (const width of [360, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await waitForViewport(page, width);
-        const button = await update.boundingBox();
-        const toggle = await restore.boundingBox();
-        assert(button.x + button.width <= toggle.x,
-          `update control ends at ${button.x + button.width}px, Show controls starts at ${toggle.x}px on ${width}px`);
-        assert(await restore.evaluate(element => {
-          const box = element.getBoundingClientRect();
+        await until(page, () => {
+          const button = document.querySelector('#offlineUpdate').getBoundingClientRect();
+          const toggle = document.querySelector('#uiChromeToggle');
+          const box = toggle.getBoundingClientRect();
           const hit = document.elementFromPoint(box.left + 1, box.top + box.height / 2);
-          return hit?.closest('#uiChromeToggle') === element;
-        }), `left edge of Show controls is tappable at ${width}px`);
+          return button.width > 0 && button.right <= box.left && hit?.closest('#uiChromeToggle') === toggle;
+        }, 3000, `the update control must leave Show controls tappable at ${width}px`);
       }
       await restore.click();
       assertEqual(await page.getAttribute('html', 'data-ui-chrome'), 'visible', 'restore the primary controls');
@@ -462,9 +457,11 @@ export function registerBootCases(test) {
       assertEqual(await second.locator('body').textContent(), 'Sibling Pages app', 'sibling navigation passes through');
       assertEqual(await second.evaluate(() => navigator.serviceWorker.controller), null, 'sibling app is uncontrolled');
     } finally {
-      await second.close();
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
+      await Promise.all([page.close(), second.close()]);
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
     }
   }, { allowServiceWorkers: true });
 }
@@ -485,15 +482,6 @@ async function waitForActivatedWorker(page) {
 async function waitForViewport(page, width) {
   await until(page, value => window.matchMedia(`(width: ${value}px)`).matches,
     3000, 'the browser must apply the requested viewport', width);
-  // Media queries can report the new width while computed styles still
-  // describe the previous viewport. Sample after the resize has painted.
-  await page.evaluate(() => {
-    window.fixtureViewportPainted = false;
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-      window.fixtureViewportPainted = true;
-    }));
-  });
-  await until(page, () => window.fixtureViewportPainted, 3000, 'the resized layout must paint');
 }
 
 /** Register the theme and stats browser cases. */

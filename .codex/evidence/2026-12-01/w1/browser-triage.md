@@ -1,7 +1,8 @@
 # W1 cross-browser triage
 
 Base is `aa1a193a2cb5b6680c8b53bb61d55d85b6c83538`. Counts exclude the
-separate Node audio lifecycle invocation.
+separate Node audio lifecycle invocation. The follow-up is rebased onto
+`1fa96c3`, which updates Playwright from 1.62.0 to 1.65.1.
 
 | Ubuntu run | Chromium | Firefox | WebKit |
 | --- | --- | --- | --- |
@@ -9,11 +10,13 @@ separate Node audio lifecycle invocation.
 | Q4 rebased PR head | 85 passed | 77 passed, 5 skipped, 3 failed | 51 passed, 1 skipped, 7 failed, 26 unfinished |
 | Pinned main | 85 passed | 78 passed, 5 skipped, 2 failed | 68 passed, 1 skipped, 8 failed, 8 unfinished |
 | W1 initial head `da3609d` | 84 passed, 1 failed | 80 passed, 5 skipped, 0 failed | 82 passed, 1 skipped, 2 failed, 0 unfinished |
+| W1 serial head `86071d3` | 85 passed | 80 passed, 5 skipped, 0 failed | 82 passed, 1 skipped, 2 failed, 0 unfinished |
 
 [Q4 before rebase](https://github.com/Blazenetic/complex-noise/actions/runs/46489446337)
 · [Q4 rebased head](https://github.com/Blazenetic/complex-noise/actions/runs/46491695436)
 · [Pinned main](https://github.com/Blazenetic/complex-noise/actions/runs/46492348639)
 · [W1 initial head](https://github.com/Blazenetic/complex-noise/actions/runs/46494027449)
+· [W1 serial head](https://github.com/Blazenetic/complex-noise/actions/runs/46494835448)
 
 | Case | Classification and evidence |
 | --- | --- |
@@ -35,7 +38,15 @@ dependency check, so the remote Ubuntu results supply the WebKit gate.
 A3 also waits for initial playback in the buffer-count case. Reconcile that
 shared change on rebase and rerun Firefox with the A3 recovery case enabled.
 
-Ubuntu WebKit lost its target page in the multi-tab update and virtual-clock
-playback idle cases on the initial W1 head. Serial WebKit execution is the
-follow-up control for shared-run stability. Exact-head Ubuntu evidence is
-required to confirm that the target losses are resolved.
+On the initial W1 head, Ubuntu WebKit lost its target page in the multi-tab
+update and virtual-clock playback idle cases. The serial head passed the
+multi-tab case but still reported a target crash in the idle case. The next
+fixture uses smaller live canvases, reduced motion and one-second frame
+batches while checking the same idle transition, frame rates, HUD, raster,
+and preference persistence.
+
+The serial head also timed out waiting for a successful colour allocation
+after the injected failure and rollback. The retry now dispatches a click
+from the colour button and waits for the replacement source to be reported.
+The 3 s retry budget increased to 8 s. Both cases stay enabled. Ubuntu evidence
+on the candidate rebased onto Playwright 1.65.1 is pending.

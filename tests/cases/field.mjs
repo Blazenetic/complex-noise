@@ -805,9 +805,16 @@ export function registerFieldCases(test) {
   });
 
   test('playback idle caps the field and releases info work until trusted input or pause', async page => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    // Test policy and cadence with real canvases while keeping the accelerated
+    // frame batches small enough for software rendering on the Ubuntu runner.
+    await page.setViewportSize({ width: 1240, height: 600 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await enableInfo(page, { callouts: true, code: true });
-    await page.evaluate(async () => (await import('/js/still-field.js')).setStillFieldFps(45));
+    await page.evaluate(async () => {
+      const field = await import('/js/still-field.js');
+      field.setStillFieldFps(45);
+      field.setStillFieldDensity(0.5);
+    });
     await page.clock.install();
     await clickPlay(page);
     await until(page, () => window.complexNoiseStill.getAudioState().isPlaying
@@ -842,25 +849,25 @@ export function registerFieldCases(test) {
       };
     });
     assertEqual(await idle(), true, 'synthetic input should not reset the idle deadline');
-    await page.clock.runFor(2000);
+    await page.clock.runFor(1000);
     const paint = () => page.evaluate(() => ({
       ...window.idlePaint, raster: window.complexNoiseStill.getFieldStats().rasterBytes,
       edgeSlots: window.complexNoiseStill.getFieldStats().edgeSlots,
     }));
     const quiet = await paint();
-    assert(Math.abs(quiet.frames - 30) <= 1, 'idle should draw 15 frames per second');
+    assert(Math.abs(quiet.frames - 15) <= 1, 'idle should draw 15 frames per second');
     assertEqual(quiet.infoClears, 0, 'idle should skip the info pass');
     assertEqual(quiet.raster, 0, 'idle should release the listing raster');
     assertEqual(quiet.edgeSlots, 0, 'idle should hold no edge annotation slots');
 
     await page.mouse.move(200, 400);
     assertEqual(await idle(), false, 'trusted pointer movement should restore immediately');
-    await page.clock.runFor(2000);
+    await page.clock.runFor(1000);
     const restored = await paint();
-    assert(Math.abs(restored.frames - quiet.frames - 90) <= 1, 'input should restore the 45 fps preference');
+    assert(Math.abs(restored.frames - quiet.frames - 45) <= 1, 'input should restore the 45 fps preference');
     assert(restored.raster > 0 && restored.infoClears > 0, 'input should restore the listing and info paint');
     assert(await page.locator('#nerdHud').isVisible(), 'input should restore the HUD');
-    await page.clock.fastForward(298_000);
+    await page.clock.fastForward(299_000);
     assertEqual(await idle(), true, 'the renewed input deadline should expire');
     await page.evaluate(async () => (await import('/js/audio.js')).stop(true));
     assertEqual(await idle(), false, 'playback ending without input should restore the field');

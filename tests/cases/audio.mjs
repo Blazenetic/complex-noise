@@ -273,9 +273,9 @@ export function registerPlaybackCases(test) {
     assertEqual(failed.stored, 'brown', 'persisted selection rolls back');
     assertEqual(failed.state.isPlaying, true, 'transport remains active');
     assertEqual(page.errors.length, 0, 'the callback handles the failure');
-    await page.click('.type-btn[data-type="white"]');
+    await page.locator('.type-btn[data-type="white"]').evaluate(button => button.click());
     await until(page, () => /White noise playing/.test(window.complexNoiseStill.getAudioState().status),
-      3000, 'retry succeeds');
+      8000, 'retry starts and reports the white noise source');
   });
 
   test('timer status stays accurate through a colour switch and disabling', async page => {

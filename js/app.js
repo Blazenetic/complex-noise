@@ -995,6 +995,9 @@ function boot() {
   // run against an empty keep-out and paint labels under the controls.
   measureKeepOuts();
 
+  els.playBtn.disabled = false;
+  if (els.minimisedPlayBtn) els.minimisedPlayBtn.disabled = false;
+
   // Debug surface for future agents and for the browser smoke tests.
   // Keep this in sync with tests/run.mjs.
   window.complexNoiseStill = {
@@ -1019,4 +1022,4 @@ function boot() {
 }
 
 // Module scripts are deferred, so the DOM is already parsed here.
-boot();
+if (location.protocol !== 'file:') boot();

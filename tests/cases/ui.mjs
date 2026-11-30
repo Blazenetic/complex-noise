@@ -1,7 +1,114 @@
+import { readdir } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { assert, assertEqual, storage, until } from '../lib/helpers.mjs';
 
 /** Register the boot browser cases. */
 export function registerBootCases(test) {
+  test('boot preloads every shipped JavaScript module with a relative URL', async page => {
+    const files = await readdir(new URL('../../js/', import.meta.url), {
+      recursive: true,
+      withFileTypes: true,
+    });
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const modules = files.filter(file => file.isFile() && file.name.endsWith('.js'))
+      .map(file => './' + relative(root, join(file.parentPath, file.name)).split(sep).join('/'));
+    const preloads = await page.locator('link[rel="modulepreload"]').evaluateAll(links =>
+      links.map(link => link.getAttribute('href')));
+    assertEqual(preloads.sort().join('\n'), modules.sort().join('\n'),
+      'modulepreload links must match the shipped modules');
+  });
+
+  test('boot starts dependency requests while the entry module is in flight', async page => {
+    const context = await page.context().browser().newContext();
+    try {
+      const freshPage = await context.newPage();
+      const cdp = await context.newCDPSession(freshPage);
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 150,
+        downloadThroughput: 200 * 1024,
+        uploadThroughput: 100 * 1024,
+      });
+      await freshPage.goto(page.url());
+      const lateDependencies = await freshPage.evaluate(() => {
+        const entryUrl = document.querySelector('script[type="module"]').src;
+        const entry = performance.getEntriesByName(entryUrl)[0];
+        return Array.from(document.querySelectorAll('link[rel="modulepreload"]'))
+          .filter(link => link.href !== entryUrl)
+          .filter(link => !performance.getEntriesByName(link.href)
+            .some(request => request.startTime < entry.responseEnd))
+          .map(link => link.getAttribute('href'));
+      });
+      assertEqual(lateDependencies.join(', '), '', 'dependencies started after the entry module finished');
+      assert(await freshPage.locator('#playBtn').isEnabled(), 'throttled navigation must finish booting');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('boot keeps playback disabled until the app is ready', async page => {
+    const { promise, resolve } = Promise.withResolvers();
+    await page.route('**/js/app.js', async route => {
+      await promise;
+      await route.continue();
+    });
+    try {
+      await page.reload({ waitUntil: 'commit' });
+      assertEqual(await page.locator('#status').textContent(), 'Loading…', 'loading status');
+      assert(await page.locator('#playBtn').isDisabled(), 'Play must be disabled while loading');
+      assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must be disabled while loading');
+    } finally {
+      resolve();
+    }
+    await page.waitForLoadState('load');
+    assertEqual(await page.locator('#status').textContent(), 'Ready', 'ready status');
+    assert(await page.locator('#playBtn').isEnabled(), 'Play must be enabled after boot');
+    assert(await page.locator('#minimisedPlayBtn').isEnabled(), 'mini Play must be enabled after boot');
+  });
+
+  test('boot offers a reload when a dependency fails to load', async page => {
+    await page.route('**/js/constants.js', route => route.fulfill({ status: 503 }));
+    await page.reload();
+    assertEqual(await page.locator('#status').textContent(),
+      'Complex Noise could not start. Reload the page to try again.', 'module failure status');
+    assert(await page.locator('#playBtn').isDisabled(), 'Play must stay disabled after a module failure');
+    assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled after a module failure');
+  }, { expectedPageErrors: ['Failed to load resource: the server responded with a status of 503 (Service Unavailable)'] });
+
+  test('boot offers a reload when initialisation throws', async page => {
+    await page.route('**/js/app.js', async route => {
+      const response = await route.fetch();
+      const source = await response.text();
+      await route.fulfill({
+        response,
+        body: source.replace('  measureKeepOuts();\n\n  els.playBtn.disabled',
+          '  throw new Error("injected boot failure");\n\n  els.playBtn.disabled'),
+      });
+    });
+    await page.reload();
+    assertEqual(await page.locator('#status').textContent(),
+      'Complex Noise could not start. Reload the page to try again.', 'initialisation failure status');
+    assert(await page.locator('#playBtn').isDisabled(), 'Play must stay disabled after a boot failure');
+    assert(await page.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled after a boot failure');
+  }, { expectedPageErrors: ['pageerror: injected boot failure'] });
+
+  test('boot keeps playback disabled when opened as a local file', async page => {
+    // Chromium reports CORS errors for local module requests. Use a separate
+    // page so those expected errors do not enter the HTTP page's error log.
+    const filePage = await page.context().newPage();
+    try {
+      await filePage.goto(new URL('../../index.html', import.meta.url).href);
+      assertEqual(await filePage.locator('#status').textContent(),
+        'Playback is unavailable in this local file. Open Complex Noise on the web.', 'local file status');
+      assert(await filePage.locator('#playBtn').isDisabled(), 'Play must stay disabled in a local file');
+      assert(await filePage.locator('#minimisedPlayBtn').isDisabled(), 'mini Play must stay disabled in a local file');
+    } finally {
+      await filePage.close();
+    }
+  });
+
   test('loads with no console or page errors', async page => {
     assertEqual(page.errors.length, 0, `page reported errors: ${page.errors.join(' | ')}`);
     const booted = await page.evaluate(() => typeof window.complexNoiseStill);

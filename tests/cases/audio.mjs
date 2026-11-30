@@ -298,7 +298,7 @@ export function registerPlaybackCases(test) {
     });
     await until(page, () => {
       const { status, type } = window.complexNoiseStill.getAudioState();
-      return status === 'Playing · sleep timer on' && type === 'white';
+      return status === 'White noise playing · timer on' && type === 'white';
     }, 3000, 'timer remains visible');
     // Wait for the actual replacement, not just the immediate selection.
     await until(page, () => window.__timerTestAudio.getPlaybackDiagnostics().events
@@ -314,7 +314,7 @@ export function registerPlaybackCases(test) {
         mini: document.getElementById('minimisedStatus').textContent };
     });
     assert(Math.abs(after.deadline - deadline) < 20, 'colour switch must preserve the deadline');
-    assert(/sleep timer on/.test(after.status), 'completed switch must retain timer status');
+    assertEqual(after.status, 'White noise playing · timer on', 'the timer status names the new playing colour');
     assertEqual(after.primary, 'White noise playing', 'primary status reflects disabled timer');
     assertEqual(after.mini, after.primary, 'mini status follows the same snapshot');
   });

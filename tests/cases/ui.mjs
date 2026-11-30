@@ -650,9 +650,9 @@ export function registerThemeAndStatsCases(test) {
     await until(page, () => document.getElementById('timerCountdown').textContent === 'Ends 02:14 · 1 h 12 m left',
       12000, 'Play arms the clock timer and renders its countdown');
 
-    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'the live region uses a fixed status');
+    assertEqual(await page.locator('#status').textContent(), 'Brown noise playing · timer on', 'the live region uses a fixed status');
     await page.getByRole('button', { name: '+15 min, extend timer' }).click();
-    assertEqual(await page.locator('#status').textContent(), 'Playing · sleep timer on', 'extension keeps the live region quiet');
+    assertEqual(await page.locator('#status').textContent(), 'Brown noise playing · timer on', 'extension keeps the live region quiet');
     assertEqual(await page.locator('#timerCountdown').textContent(), 'Ends 02:29 · 1 h 27 m left',
       'extension uses the active deadline');
     await page.locator('[data-timer-hours="0"]').click();

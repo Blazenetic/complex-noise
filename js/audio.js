@@ -166,7 +166,8 @@ function playingStatus() {
     return INTERRUPTED_STATUS;
   }
   if (switchFailed) return 'Colour change failed · try again';
-  return timerEndsAt ? 'Playing · sleep timer on' : `${label(currentType)} noise playing`;
+  const noise = `${label(currentType)} noise playing`;
+  return timerEndsAt ? `${noise} · timer on` : noise;
 }
 
 function handleContextState() {

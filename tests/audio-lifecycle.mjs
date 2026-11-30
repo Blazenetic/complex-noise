@@ -603,7 +603,7 @@ test('pageshow confirms a stalled clock twice and tries suspend and resume befor
   assert.equal(instance.gainNodes[0].gain.events.at(-1)[1], 0.05);
   instance.fixedTime = 2;
   await tick(t, 32);
-  assert.equal(audio.getState().status, 'Playing · sleep timer on');
+  assert.equal(audio.getState().status, 'Brown noise playing · timer on');
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
   assert.deepEqual(instance.gainNodes[1].gain.events.filter(event => event[2] >= 2 && event[2] <= 2.2).slice(-2),
     [['anchor', 0, 2], ['ramp', 1, 2.2]]);
@@ -629,7 +629,7 @@ test('a 20 second interruption can end naturally without resetting the sleep tim
   assert.match(audio.getState().status, /interrupted/);
   instance.changeState('running');
   for (let i = 0; i < 5; i++) await tick(t, 500);
-  assert.equal(audio.getState().status, 'Playing · sleep timer on');
+  assert.equal(audio.getState().status, 'Brown noise playing · timer on');
   assert.equal(instance.sources.length, 1);
   assert.equal(Date.now() + audio.getTimerRemainingMs(), deadline);
 });
@@ -959,7 +959,7 @@ test('timer and switch status follow the active deadline and interruption', asyn
   const previous = instance.sources[0];
   audio.setType('white');
   await until(() => previous.stopped);
-  assert.match(audio.getState().status, /sleep timer on/);
+  assert.match(audio.getState().status, /White noise playing · timer on/);
   assert.ok(audio.getTimerRemainingMs() <= remaining && audio.getTimerRemainingMs() > 0);
   audio.setTimerHours(0);
   assert.equal(audio.getTimerRemainingMs(), 0);

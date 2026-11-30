@@ -36,6 +36,19 @@ const node = {
 };
 
 const rules = {
+  'no-constant-binary-expression': 'error',
+  'no-dupe-args': 'error',
+  'no-dupe-keys': 'error',
+  'no-duplicate-case': 'error',
+  'no-fallthrough': 'error',
+  'no-invalid-regexp': 'error',
+  'no-loss-of-precision': 'error',
+  'no-unexpected-multiline': 'error',
+  'no-unreachable': 'error',
+  'no-unsafe-finally': 'error',
+  'no-unsafe-negation': 'error',
+  'use-isnan': 'error',
+  'valid-typeof': 'error',
   'no-unused-vars': ['error', { args: 'after-used', caughtErrors: 'none' }],
   'no-undef': 'error',
   'no-var': 'error',
@@ -53,6 +66,16 @@ export default [
     // The test harness runs in Node, but its page.evaluate() callbacks are
     // serialised into the browser — so both global sets are legitimate here.
     files: ['tests/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: { ...browser, ...node },
+    },
+    rules,
+  },
+  {
+    // Screenshot scripts also serialize callbacks into Chromium.
+    files: ['scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',

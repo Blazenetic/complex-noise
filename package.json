@@ -5,6 +5,9 @@
   "description": "Seamless procedural brown/pink/white noise generator for deep rest, by Blazenetic",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "http-server . -p 8123 -c-1",
     "test": "node --test tests/audio-lifecycle.mjs && node tests/run.mjs",
@@ -16,7 +19,7 @@
     "check": "npm run lint && npm test"
   },
   "devDependencies": {
-    "eslint": ">=9",
+    "eslint": "^10",
     "http-server": "^14.1.1",
     "playwright": "^1.56.1"
   },

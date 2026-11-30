@@ -271,13 +271,20 @@ function createEqResponse(sampleRate, filters) {
   };
 }
 
-function measureSpectrum(data, { real, imag, window, reverse, cos, sin }) {
-  // Read only two short windows from the completed (seam-corrected) loop.
+function spectrumWindows(data) {
+  const span = data.length - SPECTRUM_SIZE;
+  const first = Math.floor(span / 4);
+  const second = Math.floor(span * 3 / 4);
+  // Keep only the sampled windows locally. Starting an AudioBufferSource
+  // can detach the channel array returned by getChannelData().
+  return [data.slice(first, first + SPECTRUM_SIZE), data.slice(second, second + SPECTRUM_SIZE)];
+}
+
+function measureSpectrum(windows, { real, imag, window, reverse, cos, sin }) {
   const power = new Float64Array(SPECTRUM_SIZE / 2 + 1);
-  for (let block = 0; block < 2; block++) {
-    const offset = Math.floor((data.length - SPECTRUM_SIZE) * (2 * block + 1) / 4);
+  for (const data of windows) {
     imag.fill(0);
-    for (let i = 0; i < SPECTRUM_SIZE; i++) real[reverse[i]] = data[offset + i] * window[i];
+    for (let i = 0; i < SPECTRUM_SIZE; i++) real[reverse[i]] = data[i] * window[i];
     for (let width = 2; width <= SPECTRUM_SIZE; width *= 2) {
       const half = width / 2;
       const stride = SPECTRUM_SIZE / width;
@@ -303,11 +310,18 @@ function measureSpectrum(data, { real, imag, window, reverse, cos, sin }) {
   return { power, totalPower: power.reduce((a, b) => a + b) };
 }
 
-function getEqDeltaRms(model, { filters, frequencies, magnitudes, phases }) {
+function getEqDeltaRms(model, response) {
   const gains = [stillEqLow, stillEqMid, stillEqHigh];
-  if (!model.totalPower || gains.every(gain => gain === 0)) return 0;
+  if (gains.every(gain => gain === 0)) return 0;
+  if (model.windows) {
+    model.spectrum = measureSpectrum(model.windows, response);
+    model.windows = null;
+  }
+  const { power: spectrum, totalPower } = model.spectrum;
+  if (!totalPower) return 0;
 
   // Unconnected filters measure the target response while the live EQ settles.
+  const { filters, frequencies, magnitudes, phases } = response;
   filters.forEach((filter, i) => {
     filter.gain.value = gains[i];
     filter.getFrequencyResponse(frequencies, magnitudes[i], phases[i]);
@@ -320,9 +334,9 @@ function getEqDeltaRms(model, { filters, frequencies, magnitudes, phases }) {
     const phase = lowPhase[i] + midPhase[i] + highPhase[i];
     // |H − 1|² includes changes in phase as well as in level.
     const difference = (magnitude - 1) ** 2 + 4 * magnitude * Math.sin(phase / 2) ** 2;
-    power += model.power[i] * difference;
+    power += spectrum[i] * difference;
   }
-  return model.rms * Math.sqrt(power / model.totalPower);
+  return model.rms * Math.sqrt(power / totalPower);
 }
 
 function getEqTrim(model) {
@@ -459,7 +473,7 @@ function disposeSource(node) {
 
 function startSource() {
   const { buffer, peak, rms } = generateMeasuredNoiseBuffer(audioCtx, currentType);
-  const model = { peak, rms, ...measureSpectrum(buffer.getChannelData(0), eqResponse) };
+  const model = { peak, rms, windows: spectrumWindows(buffer.getChannelData(0)), spectrum: null };
   model.deltaRms = getEqDeltaRms(model, eqResponse);
   const trim = getEqTrim(model);
   let candidate = null;

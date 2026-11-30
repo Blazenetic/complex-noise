@@ -81,6 +81,12 @@ preparation cost above the earlier A2 build. The intermediate round-two
 model with four FFT windows measured 20.60 ms median. Using two windows
 reduced preparation time in this run and met the corner and transition gates.
 
+On the P5-based integration, deferring the FFT until EQ is non-flat reduced
+median flat-EQ Play preparation from 19.45 to 14.50 ms. Overall median fell
+from 18.70 to 15.20 ms. This comparison alternated the eager and deferred
+versions three times, with 108 preparations per version. The measured
+preparation time remains above the roughly 8 ms target.
+
 - **p2.** Replacement started at zero transport output with and without a
   volume nudge on both builds. Settled effective gains were 0.22 and 0.23.
 - **p3.** Both builds dipped and recovered after the injected 0, 60, 150 and

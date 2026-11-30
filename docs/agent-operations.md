@@ -60,6 +60,17 @@ git diff --check           # whitespace and conflict-marker gate
 `npm run profile:still-field` is evidence only. Compare before and after with
 the same environment and `PROFILE_ROOT` when making a performance claim.
 
+## Stylesheet maintenance
+
+Run `node scripts/check-css-selectors.mjs` after renaming or removing UI
+markup. It checks class, ID and attribute names in the stylesheet against
+the HTML and JavaScript sources, including literal runtime classes and
+attribute names. It exits with status 1 for names with no source reference.
+Review those candidates and the reported functional or escaped selectors
+before editing. The check does not prove that a selector matches a reachable
+DOM state. Computed names, selector relationships and attribute values still
+need a source or browser check.
+
 ## Change rules
 
 - Preserve user-owned dirty files and unrelated branch work.

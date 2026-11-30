@@ -124,8 +124,8 @@ deliberately, update the test in the same commit and say so.
 
 ## CI
 
-`.github/workflows/ci.yml` runs lint + the test suite on every PR and on
-pushes to `main`. Three things about it are load-bearing:
+`.github/workflows/ci.yml` runs lint, the test suite and the Pages packaging
+check for code changes on PRs and pushes to `main`. Manual runs always test.
 
 - **Skipping is decided inside the workflow, never with `paths-ignore`.** A
   workflow filtered out by `paths-ignore` does not run, and a job that does not
@@ -137,11 +137,21 @@ pushes to `main`. Three things about it are load-bearing:
   `.gitignore`. Everything else counts as code, so a new directory is tested by
   default. `.github/**` is deliberately *not* on the list — a change to the
   workflow must run the suite whose rules it is changing.
+  On a push to `main`, a change to `docs/architecture-map.html` also runs
+  the full suite because Pages serves that file.
 - **Opt-outs**: `[skip ci]` / `[ci skip]` / `[skip-ci]` / `[no ci]` in the head
   commit message, or a `skip-ci` label on the PR. GitHub honours the commit
   markers natively on `push` but not on `pull_request`, which is why the gate
   checks them itself. The label is the only opt-out you can apply — and remove —
   without rewriting history.
+  A skip marker on `main` skips deployment too. Run `CI` manually on
+  `main` to test and deploy it.
+- **Pages ships the tested commit.** After Browser smoke tests and `CI` pass
+  on a push or manual run on `main`, `Package GitHub Pages` stages and
+  uploads `_site`. `Deploy GitHub Pages` checks whether the current tip has
+  newer site changes before it publishes the artifact. Add required runtime
+  files outside `css/`, `js/` and `icons/` to `SITE_FILES` in
+  `scripts/package-pages.py` so the packaging check can verify them.
 
 Every uncertain case resolves to *running* the suite. A skip rule that guesses
 wrong in the other direction ships untested code.

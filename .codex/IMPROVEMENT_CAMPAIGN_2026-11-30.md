@@ -660,10 +660,11 @@ Every unit is one PR from `main`, unless it is explicitly stacked.
 **Q5: Pages via Actions after CI (D9, D10)**
 
 - **Changes:**
-  - `deploy.yml`: `workflow_run` on CI success on `main`, uploading a
-    **trimmed** artifact (exclude `tests/`, `.codex/`, `.agents/`,
-    `node_modules/` and `scripts/`).
-  - Re-encode screenshots (36 MB) at capture time (QA-F4).
+  - Use the same `ci.yml` run to package and deploy the tested `main` commit
+    after CI succeeds. The trimmed artifact contains the app and hosted
+    architecture map.
+  - Dropped the screenshot re-encode step (QA-F4). The Pages artifact omits
+    the documentation screenshots.
   - Pin actions by SHA and add Dependabot for actions and npm.
   - Switching the Pages source is an owner action.
 - **Size:** M.

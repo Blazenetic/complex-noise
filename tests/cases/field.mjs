@@ -153,29 +153,28 @@ export function registerFieldCases(test) {
     await page.setViewportSize({ width: 1200, height: 900 });
     await page.click('#uiChromeMinimise');
 
-    const inkExpression = () => {
+    const countInk = (minimum = 0) => {
       const c = document.getElementById('stillFieldInfo');
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let n = 0;
       for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
-      return n;
+      return Math.max(0, n - minimum);
     };
-    const countInk = () => page.evaluate(inkExpression);
 
     // Callouts fade in on an envelope, so this is a race against an animation
     // rather than a fixed delay. Polling for the ink both fails no later than the
     // old sleep did and returns the moment the layer is actually carrying text.
-    await until(page, `(${inkExpression})() > 500`, 6000,
-      'info canvas should be carrying callouts once the interface is out of the way');
+    await until(page, countInk, 6000,
+      'info canvas should be carrying callouts once the interface is out of the way', 500);
 
     await page.click('#uiChromeToggle');
     await page.click('#stillFieldNerdToggle');
     await page.waitForTimeout(400);
-    assertEqual(await countInk(), 0, 'turning Stats off must clear the info canvas, not just stop drawing to it');
+    assertEqual(await page.evaluate(countInk), 0, 'turning Stats off must clear the info canvas, not just stop drawing to it');
   });
 
   test('large valid link radius grows edge tables and still paints the info layer', async page => {
-    await until(page, 'window.complexNoiseStill.getFieldStats().edgeTableBytes > 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().edgeTableBytes > 0,
       5000, 'the initial edge tables did not build');
     const initialBytes = await page.evaluate(() => window.complexNoiseStill.getFieldStats().edgeTableBytes);
 
@@ -296,7 +295,7 @@ export function registerFieldCases(test) {
       field.setStillFieldNerd(false);
       field.setStillFieldNerd(true);
     });
-    await until(page, 'window.infoFaultProbe.trail >= 12', 10000,
+    await until(page, () => window.infoFaultProbe.trail >= 12, 10000,
       'the field stopped painting after the Stats toggle');
 
     assertEqual(await page.evaluate(() => window.infoFaultProbe.attempts), 1,
@@ -386,10 +385,10 @@ export function registerFieldCases(test) {
     // clock is the bound the rotation has to land inside. The wall-clock budget is
     // only a backstop against a loop that has stopped advancing at all.
     const deadline = start.realClock + 4 * 1.28;
-    await until(page, `(() => {
-      const s = window.complexNoiseStill.getFieldStats();
-      return s.labelMode !== ${JSON.stringify(first)} || s.realClock > ${deadline};
-    })()`, 30000, 'the render loop stopped advancing its diagnostics clock');
+    await until(page, ({ first, deadline }) => {
+      const { labelMode, realClock } = window.complexNoiseStill.getFieldStats();
+      return labelMode !== first || realClock > deadline;
+    }, 30000, 'the render loop stopped advancing its diagnostics clock', { first, deadline });
 
     const second = await page.evaluate(() => window.complexNoiseStill.getFieldStats().labelMode);
     assert(first !== second, `mode should have rotated within a dwell, stayed on ${first}`);
@@ -438,7 +437,7 @@ export function registerFieldCases(test) {
     // going forward; it is not evidence about the code it replaced.
     await page.setViewportSize({ width: 1400, height: 950 });
     await page.click('#uiChromeMinimise');
-    await until(page, 'window.complexNoiseStill.getFieldStats().labels >= 1', 8000,
+    await until(page, () => window.complexNoiseStill.getFieldStats().labels >= 1, 8000,
       'expected callouts to be drawing');
 
     const before = await page.evaluate(() => window.complexNoiseStill.getFieldStats());
@@ -546,8 +545,8 @@ export function registerFieldCases(test) {
       return window.complexNoiseStill.getFieldStats().realClock;
     });
 
-    await until(page, `window.complexNoiseStill.getFieldStats().realClock > ${startClock + 0.75}`,
-      10000, 'the source ticker did not advance through a profiling window');
+    await until(page, endClock => window.complexNoiseStill.getFieldStats().realClock > endClock,
+      10000, 'the source ticker did not advance through a profiling window', startClock + 0.75);
     const counts = await page.evaluate(() => window.__tickerPaintCounts);
 
     assert(counts.frames >= 5, `expected several info frames, saw ${counts.frames}`);
@@ -574,27 +573,27 @@ export function registerFieldCases(test) {
       field.setCodeFolded(false);
     });
     await page.click('#uiChromeMinimise');
-    await until(page, 'window.complexNoiseStill.getFieldStats().rasterBytes > 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
       10000, 'the expanded wide-screen listing never built its raster');
     const held = await raster();
     assert(held > 100_000, `expected a real transcript bitmap, got ${held} bytes`);
 
     // Folding leaves the header bar and nothing the cache holds.
     await page.evaluate(async () => (await import('/js/still-field.js')).setCodeFolded(true));
-    await until(page, 'window.complexNoiseStill.getFieldStats().rasterBytes === 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes === 0,
       5000, 'a folded listing kept its transcript raster');
 
     await page.evaluate(async () => (await import('/js/still-field.js')).setCodeFolded(false));
-    await until(page, 'window.complexNoiseStill.getFieldStats().rasterBytes > 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
       10000, 'unfolding did not re-earn the raster');
 
     // Below the listing's viewport threshold there is no listing at all.
     await page.setViewportSize({ width: 800, height: 950 });
-    await until(page, 'window.complexNoiseStill.getFieldStats().rasterBytes === 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes === 0,
       5000, 'a viewport too narrow for the listing kept its raster');
 
     await page.setViewportSize({ width: 1400, height: 950 });
-    await until(page, 'window.complexNoiseStill.getFieldStats().rasterBytes > 0',
+    await until(page, () => window.complexNoiseStill.getFieldStats().rasterBytes > 0,
       10000, 'widening again did not re-earn the raster');
 
     // Stopping the loop is the path a locked phone takes, and the one that

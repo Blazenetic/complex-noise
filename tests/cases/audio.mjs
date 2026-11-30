@@ -108,7 +108,7 @@ export function registerPlaybackCases(test) {
 
   test('a failed colour allocation restores the previous selection and can retry', async page => {
     await clickPlay(page);
-    await until(page, 'window.complexNoiseStill.getIsPlaying()', 3000, 'playback starts');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 3000, 'playback starts');
     await page.evaluate(() => {
       const original = window.AudioContext.prototype.createBuffer;
       window.AudioContext.prototype.createBuffer = function () {
@@ -117,7 +117,7 @@ export function registerPlaybackCases(test) {
       };
       document.querySelector('.type-btn[data-type="white"]').click();
     });
-    await until(page, '/Colour change failed/.test(window.complexNoiseStill.getAudioState().status)',
+    await until(page, () => /Colour change failed/.test(window.complexNoiseStill.getAudioState().status),
       3000, 'failure is reported');
     const failed = await page.evaluate(async () => ({
       state: (await import('/js/audio.js')).getState(),
@@ -128,13 +128,13 @@ export function registerPlaybackCases(test) {
     assertEqual(failed.state.isPlaying, true, 'transport remains active');
     assertEqual(page.errors.length, 0, 'the callback handles the failure');
     await page.click('.type-btn[data-type="white"]');
-    await until(page, '/White noise playing/.test(window.complexNoiseStill.getAudioState().status)',
+    await until(page, () => /White noise playing/.test(window.complexNoiseStill.getAudioState().status),
       3000, 'retry succeeds');
   });
 
   test('timer status stays accurate through a colour switch and disabling', async page => {
     await clickPlay(page);
-    await until(page, 'window.complexNoiseStill.getIsPlaying()', 3000, 'playback starts');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 3000, 'playback starts');
     const deadline = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
       window.__timerTestAudio = audio;
@@ -143,11 +143,13 @@ export function registerPlaybackCases(test) {
       document.querySelector('.type-btn[data-type="white"]').click();
       return deadline;
     });
-    await until(page, `window.complexNoiseStill.getAudioState().status.includes('timer 1h') &&
-      window.complexNoiseStill.getAudioState().type === 'white'`, 3000, 'timer remains visible');
+    await until(page, () => {
+      const { status, type } = window.complexNoiseStill.getAudioState();
+      return status.includes('timer 1h') && type === 'white';
+    }, 3000, 'timer remains visible');
     // Wait for the actual replacement, not just the immediate selection.
-    await until(page, `window.__timerTestAudio.getPlaybackDiagnostics().events
-      .filter(event => event.event === 'source-start').length === 2`, 3000, 'replacement starts');
+    await until(page, () => window.__timerTestAudio.getPlaybackDiagnostics().events
+      .filter(event => event.event === 'source-start').length === 2, 3000, 'replacement starts');
     const after = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
       const deadline = Date.now() + audio.getTimerRemainingMs();
@@ -170,7 +172,7 @@ export function registerPlaybackCases(test) {
     ]) {
       await page.evaluate(value => localStorage.setItem('complexNoise_volume', value), stored);
       await page.reload({ waitUntil: 'load' });
-      await until(page, 'window.complexNoiseStill', 3000, 'app boots after volume restore');
+      await until(page, () => window.complexNoiseStill, 3000, 'app boots after volume restore');
       assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
         expected, `stored volume ${stored}`);
     }
@@ -393,14 +395,14 @@ export function registerWakeLockAndTimerCases(test) {
 
     // Play, then pause before the browser grants the lock.
     await clickPlay(page);
-    await until(page, 'window.__wake.requests === 1', 3000, 'play should have requested a wake lock');
+    await until(page, () => window.__wake.requests === 1, 3000, 'play should have requested a wake lock');
     await clickPlay(page);
     assertEqual(await page.evaluate(() => window.complexNoiseStill.getIsPlaying()), false,
       'playback should be stopped before the lock is granted');
 
     // Now let the request resolve into a stopped player.
     await page.evaluate(() => window.__wake.resolve());
-    await until(page, 'window.__wake.released === 1', 3000,
+    await until(page, () => window.__wake.released === 1, 3000,
       'a wake lock granted after playback stopped must be released, not stranded');
   });
 
@@ -410,7 +412,7 @@ export function registerWakeLockAndTimerCases(test) {
     ]) {
       await page.evaluate(value => localStorage.setItem('complexNoise_timer', value), stored);
       await page.reload({ waitUntil: 'load' });
-      await until(page, 'window.complexNoiseStill', 3000, 'app boots after timer restore');
+      await until(page, () => window.complexNoiseStill, 3000, 'app boots after timer restore');
       const restored = await page.evaluate(() => ({
         hours: window.complexNoiseStill.getAudioState().timerHours,
         slider: Number(document.getElementById('timer').value),
@@ -428,7 +430,7 @@ export function registerWakeLockAndTimerCases(test) {
       };
     });
     await clickPlay(page);
-    await until(page, 'window.complexNoiseStill.getIsPlaying()', 3000, 'playback starts');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 3000, 'playback starts');
     const values = await page.evaluate(async () => {
       const audio = await import('/js/audio.js');
       const [initialDelay] = window.__timerDelays;
@@ -484,7 +486,7 @@ export function registerWakeLockAndTimerCases(test) {
       el.dispatchEvent(new Event('input'));
     });
     await clickPlay(page);
-    await until(page, 'window.complexNoiseStill.getIsPlaying()', 3000, 'playback should have started');
+    await until(page, () => window.complexNoiseStill.getIsPlaying(), 3000, 'playback should have started');
 
     const armed = await page.evaluate(() => window.complexNoiseStill.getTimerRemainingMs());
     assert(armed > 29 * 60 * 1000 && armed <= 30 * 60 * 1000,
@@ -504,7 +506,7 @@ export function registerWakeLockAndTimerCases(test) {
       window.__skewMs = 2 * 60 * 60 * 1000;
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await until(page, '!window.complexNoiseStill.getIsPlaying()', 3000,
+    await until(page, () => !window.complexNoiseStill.getIsPlaying(), 3000,
       'a sleep timer that came due while the device slept must stop playback on return');
     assert(/timer ended/i.test(await page.evaluate(() => window.complexNoiseStill.getAudioState().status)),
       'the status should say the sleep timer ended');

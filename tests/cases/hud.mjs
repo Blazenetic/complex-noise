@@ -21,8 +21,8 @@ export function registerHudCases(test) {
       const id = `nerdView${view[0].toUpperCase()}${view.slice(1)}`;
       // `until` passes no argument through to the page, so the id is baked into
       // the expression rather than closed over.
-      await until(page, `!!document.getElementById('${id}') && !document.getElementById('${id}').hidden`,
-        3000, `${view} view never became visible`);
+      await until(page, viewId => document.getElementById(viewId)?.hidden === false,
+        3000, `${view} view never became visible`, id);
       // Give the panel's 250 ms tick a few passes, plus the second the on-canvas
       // values refresh on, before deciding a row is stuck.
       await page.waitForTimeout(1600);

@@ -68,6 +68,48 @@ export function registerBootCases(test) {
     assert(await page.locator('#minimisedPlayBtn').isEnabled(), 'mini Play must be enabled after boot');
   });
 
+  test('boot reaches Ready without a securitypolicyviolation', async page => {
+    await page.addInitScript(() => {
+      window.cspViolations = [];
+      document.addEventListener('securitypolicyviolation', event => {
+        window.cspViolations.push(`${event.effectiveDirective}: ${event.blockedURI}`);
+      });
+    });
+    await page.reload();
+    assertEqual(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1,
+      'boot must have an active Content Security Policy');
+    assertEqual(await page.locator('#status').textContent(), 'Ready', 'ready status under CSP');
+    const violations = await page.evaluate(() => window.cspViolations);
+    assertEqual(violations.join('\n'), '', 'boot CSP violations');
+  });
+
+  test('boot CSP rejects the guard when its hash is stale', async page => {
+    // Keep the deliberately blocked script out of the main page's error log.
+    const control = await page.context().newPage();
+    try {
+      await control.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', event => {
+          if (event.effectiveDirective === 'script-src-elem' && event.blockedURI === 'inline') {
+            window.guardBlocked = true;
+          }
+        });
+      });
+      await control.route(page.url(), async route => {
+        const response = await route.fetch();
+        const source = await response.text();
+        // A whitespace edit leaves the logic intact but invalidates its hash.
+        await route.fulfill({ response, body: source.replace('<script>\n', '<script>\n\n') });
+      });
+      await control.route('**/js/app.js', route => route.abort());
+      await control.goto(page.url());
+      await until(control, () => window.guardBlocked, 3000, 'CSP must block the changed guard');
+      assertEqual(await control.locator('#status').textContent(), 'Loading…',
+        'the blocked guard must leave the initial status in place');
+    } finally {
+      await control.close();
+    }
+  });
+
   test('boot offers a reload when a dependency fails to load', async page => {
     await page.route('**/js/constants.js', route => route.fulfill({ status: 503 }));
     await page.reload();

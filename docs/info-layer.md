@@ -32,8 +32,10 @@ moving. The surface costs one `clearRect` per frame, and only while the layer is
 on — when Stats is off it is cleared once and then left alone.
 
 An exception during info paint clears the canvas and overlay counters, releases
-the listing raster and logs one error. The canvas info stage stays disabled
-until reload. The field and the HUD’s frame and graph metrics keep updating.
+the listing raster and logs the error with its stack once. The HUD's Overlays
+row reads **Info off · error · reload to retry**. Edge annotation and callout
+preparation stop until reload. The field and the HUD's frame and graph metrics
+keep updating.
 
 Legibility over a busy field comes from a **plate**, not a glow: a rounded,
 mostly-opaque backing with a hairline border and an accent spine. A plate keeps
@@ -323,7 +325,7 @@ questions and a flat list of twenty-five rows answers none of them quickly.
 | Callouts | Placed node callouts against the viewport cap |
 | Detail | Base detail mode, distinct modes actually on screen, seconds left in the slice |
 | Dimensions | Edge dimensions drawn, and slots currently held by a pair |
-| Overlays | Which of the three canvas overlays are on, and whether the listing is folded |
+| Overlays | Active canvas overlays, whether the listing is folded, or the info paint error and how to retry |
 
 **Field**
 

@@ -29,6 +29,7 @@ import { LINK_ATTACK_RATE } from './link-pass.js';
 import { keepOutCount } from './keep-outs.js';
 import { codeRasterBytes } from './code-ticker.js';
 import { edgeTableBytes } from './edge-labels.js';
+import { infoFailed } from './loop.js';
 
 const snapshot = {
   fps: 0, fpsCap: 30, frameMs: 0, dt: 0,
@@ -38,7 +39,7 @@ const snapshot = {
   meanDegree: 0, maxDegree: 0, density: 0,
   labels: 0, edgeLabels: 0, labelCapacity: 0, edgeSlots: 0,
   labelMode: LABEL_MODE_NAMES[0], modeRemaining: 0, dwell: 0,
-  modeCount: LABEL_MODE_COUNT, modesOnScreen: 0, calloutFlips: 0,
+  modeCount: LABEL_MODE_COUNT, modesOnScreen: 0, calloutFlips: 0, infoFailed: false,
   glowNodes: 0, glowCap: MAX_GLOW_NODES,
   energy: 0, wavePhase: 0,
   waveAngle: Math.atan2(WAVE_KY, WAVE_KX) * RAD_TO_DEG,
@@ -75,6 +76,7 @@ export function getStillFieldStats() {
   snapshot.msLinks = telemetry.msLinks;
   snapshot.msNodes = telemetry.msNodes;
   snapshot.msInfo = telemetry.msInfo;
+  snapshot.infoFailed = infoFailed;
   snapshot.stage = dominantStageName();
 
   // --- Graph ---

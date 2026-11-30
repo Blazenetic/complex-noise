@@ -307,7 +307,9 @@ These are still live and still enforced by the suite and by AGENTS.md.
   Retained text capacity is estimated in the Buffers row.
 - The info paint stage has a page-lifetime failure boundary in `loop.js`. On
   failure it resets the info canvas backing store, clears overlay telemetry,
-  releases the listing raster and logs once. Core field painting continues.
+  releases the listing raster and logs the error with its stack once. The loop
+  stops edge annotation and callout preparation, and `stats.js` reads the
+  failure flag for the HUD. Core field painting and graph metrics continue.
 
 ---
 

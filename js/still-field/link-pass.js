@@ -61,8 +61,9 @@ export const LINK_ATTACK_RATE = LINK_ATTACK;
  * @param {Array<object>} nodes
  * @param {number} n
  * @param {number} adt animation timestep, in seconds
+ * @param {boolean} prepareInfo whether info annotations can still be drawn
  */
-export function drawLinks(ctx, nodes, n, adt) {
+export function drawLinks(ctx, nodes, n, adt, prepareInfo) {
   const linkState = population.links;
   const linkRadius = world.linkRadius;
   const zWorld = world.zWorld;
@@ -82,9 +83,9 @@ export function drawLinks(ctx, nodes, n, adt) {
   let pathOpen = false;
 
   const collectEdges = settings.nerd;
-  if (collectEdges) beginEdgeLabelFrame();
-  const trackDimensions = collectEdges && settings.edges;
-  const edgeCap = edgeSlotCapacity();
+  const trackDimensions = collectEdges && prepareInfo && settings.edges;
+  if (trackDimensions) beginEdgeLabelFrame();
+  const edgeCap = trackDimensions ? edgeSlotCapacity() : 0;
   let sampleTaken = false;
   let maxDegree = 0;
 

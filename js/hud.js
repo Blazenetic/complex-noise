@@ -99,8 +99,9 @@ export function healthLevel(stats, budgetMs) {
   return 'strained';
 }
 
-/** "callouts · dimensions · source", or "none". */
+/** The enabled overlays or the reason the info stage is off. */
 export function describeOverlays(stats) {
+  if (stats.infoFailed) return 'Info off · error · reload to retry';
   const on = [];
   if (stats.calloutsOn) on.push('callouts');
   if (stats.edgesOn) on.push('dimensions');

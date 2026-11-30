@@ -88,7 +88,8 @@ export function registerFieldCases(test) {
   });
 
   const injectedError = 'R1 injected info paint failure';
-  const expectedError = `Still Field info layer disabled: Error: ${injectedError}`;
+  const injectedStack = `Error: ${injectedError}\n    at injectedInfoPaint (test.js:1:1)`;
+  const expectedError = `Still Field info layer disabled: ${injectedStack}`;
   test('an info paint failure clears overlays while nodes and trail keep painting', async page => {
     await page.setViewportSize({ width: 1400, height: 950 });
     await page.click('#uiChromeMinimise');
@@ -97,7 +98,11 @@ export function registerFieldCases(test) {
       return stats.rasterBytes > 0 && stats.labels > 0 && stats.edgeLabels > 0;
     }, 10000, 'the info stage did not paint all overlays before injection');
 
-    const failAt = await page.evaluate(message => {
+    const failAt = await page.evaluate(async ({ message, stack }) => {
+      const { population } = await import('/js/still-field/nodes.js');
+      const node = population.nodes[0];
+      node.life = 0.25;
+      node.lifeRate = 0;
       const info = document.getElementById('stillFieldInfo').getContext('2d');
       const field = document.getElementById('stillField').getContext('2d');
       const arc = field.arc.bind(field);
@@ -107,7 +112,10 @@ export function registerFieldCases(test) {
       info.drawImage = () => {
         probe.attempts++;
         info.setTransform(1, 0, 0, 1, 5000, 5000);
-        throw new Error(message);
+        node.labelAlpha = 1;
+        const error = new Error(message);
+        error.stack = stack;
+        throw error;
       };
       field.arc = (...args) => {
         if (probe.attempts) probe.nodes++;
@@ -118,7 +126,7 @@ export function registerFieldCases(test) {
         fill(...args);
       };
       return window.complexNoiseStill.getFieldStats().realClock;
-    }, injectedError);
+    }, { message: injectedError, stack: injectedStack });
 
     await page.waitForFunction(clock => {
       const probe = window.infoFaultProbe;
@@ -126,18 +134,30 @@ export function registerFieldCases(test) {
         && window.complexNoiseStill.getFieldStats().realClock > clock + 0.25;
     }, failAt, { timeout: 10000 });
 
-    const after = await page.evaluate(() => {
+    const after = await page.evaluate(async () => {
+      const { population } = await import('/js/still-field/nodes.js');
       const canvas = document.getElementById('stillFieldInfo');
       const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-      const { labels, edgeLabels, edgeSlots, modesOnScreen, msInfo, rasterBytes } =
+      const { labels, edgeLabels, edgeSlots, modesOnScreen, msInfo, rasterBytes, maxDegree, infoFailed } =
         window.complexNoiseStill.getFieldStats();
       return {
         ...window.infoFaultProbe,
+        infoFailed,
+        maxDegree,
+        labelAlpha: population.nodes[0].labelAlpha,
         ink: pixels.some((value, i) => i % 4 === 3 && value > 0),
         counters: { labels, edgeLabels, edgeSlots, modesOnScreen, msInfo, rasterBytes },
       };
     });
     assertEqual(after.attempts, 1, 'the failed stage must stay disabled for the page');
+    assertEqual(after.infoFailed, true, 'the snapshot must report the failure');
+    assert(after.maxDegree > 0, 'the HUD must still receive graph telemetry');
+    assertEqual(after.labelAlpha, 1, 'the simulation must stop preparing callouts after a failure');
+    if (await page.getAttribute('#nerdFoldBtn', 'aria-expanded') === 'false') {
+      await page.click('#nerdFoldBtn');
+    }
+    await until(page, () => document.getElementById('nerdOverlays').textContent.includes('Info off · error'),
+      5000, 'the HUD did not report the failed info layer');
     assert(after.nodes > 0 && after.trail >= 3, 'nodes and trail must keep painting after the fault');
     assertEqual(after.ink, false, 'no stale or partial pixels may survive the fault');
     for (const [key, value] of Object.entries(after.counters)) {
@@ -154,7 +174,7 @@ export function registerFieldCases(test) {
     assertEqual(await page.evaluate(() => window.infoFaultProbe.attempts), 1,
       'toggling Stats must leave the failed stage disabled');
     assertEqual(page.errors.filter(message => message === expectedError).length, 1,
-      'the info failure must log exactly once');
+      'the info failure must log once with its stack');
   }, { expectedPageErrors: [expectedError] });
 
   test('the field canvas stays transparent', async page => {

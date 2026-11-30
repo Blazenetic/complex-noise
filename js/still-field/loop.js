@@ -52,7 +52,8 @@ const TRAIL_FILL = '#000';
 let rafId = null;
 let lastFrameMs = 0;
 let lastDrawMs = 0;
-let infoFailed = false;
+/** Whether info paint failed and is disabled for the rest of the page. */
+export let infoFailed = false;
 
 function frame(nowMs) {
   rafId = requestAnimationFrame(frame);
@@ -121,8 +122,8 @@ function update(adt, dt) {
 
   // Callout envelopes are per-node but their coefficients are per-frame, so
   // they are computed once here and applied inside the node step.
-  beginCalloutFrame(dt);
-  stepNodes(adt, dt, audioBoost, m.overall, settings.nerd);
+  if (!infoFailed) beginCalloutFrame(dt);
+  stepNodes(adt, dt, audioBoost, m.overall, settings.nerd, !infoFailed);
 }
 
 function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
@@ -154,7 +155,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
   ctx.fillRect(0, 0, view.w, view.h);
   ctx.globalCompositeOperation = 'source-over';
 
-  drawLinks(ctx, nodes, n, adt);
+  drawLinks(ctx, nodes, n, adt, !infoFailed);
   const tAfterLinks = instrumented ? performance.now() : 0;
 
   drawNodes(ctx, nodes, n);
@@ -179,7 +180,7 @@ function draw(adt, dt, instrumented, tAfterUpdate, smoothK) {
       // transforms or saves without calling the failing paint context again.
       if (surfaces.info) surfaces.info.width = surfaces.info.width;
       surfaces.infoCleared = true;
-      console.error(`Still Field info layer disabled: ${error}`);
+      console.error('Still Field info layer disabled:', error);
     }
   }
 

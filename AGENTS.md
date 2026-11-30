@@ -50,7 +50,7 @@ npm start           # serves on http://localhost:8123
 
 ```bash
 npm ci                          # install the exact locked development dependencies
-npm test                        # headless browser suite, ~15s
+npm test                        # headless browser and Node suite, ~15s
 npm test -- --filter=colour     # only tests whose name contains "colour"
 npm test -- --workers=1         # serialise, e.g. when bisecting a flake
 npm test -- --repeat=20         # run the selection 20x to hunt a flake
@@ -58,14 +58,16 @@ npm test -- --headed            # watch it (implies --workers=1)
 npm test -- --list              # print test names and exit
 npm run test:list               # stable alias for test discovery
 npm run test:serial             # stable alias for a one-worker full run
-npm run check                   # CI-equivalent lint + browser suite
+npm run check                   # CI-equivalent lint + test suite
 npm run profile:still-field     # evidence, not pass/fail; ~3 minutes
 npm run profile:still-field -- --churn          # interaction churn only
 npm run profile:still-field -- --churn --dpr=2  # largest transcript raster
 ```
 
-`tests/run.mjs` drives a real Chromium against a real Web Audio graph. It starts
-its own server on a free port, so nothing needs to be running first.
+`tests/run.mjs` discovers cases in `tests/cases/`. Browser cases drive real
+Chromium against the app and start their own server on a free port. The direct
+module cases in `tests/cases/unit.mjs` run under Node and can also be run with
+`node --test tests/cases/unit.mjs`.
 
 `tests/profile-still-field.mjs` is the repeatable performance harness. It warms
 each scenario for eight seconds, samples the renderer's smoothed telemetry 48
@@ -78,9 +80,9 @@ fold/unfold and field stop/start observation; it records both the first drawn
 frame and the worst callback in each 250 ms interaction window. `--dpr=2`
 exercises the renderer's device-pixel-ratio cap.
 
-Tests run in a **worker pool** (four by default, `TEST_WORKERS` to override),
-each worker owning a fresh `BrowserContext`. The context is the isolation
-boundary — separate localStorage, separate page — so tests never share state.
+The runner uses a **worker pool** (four by default, `TEST_WORKERS` to override).
+Each browser run gets a fresh `BrowserContext` with separate localStorage and a
+separate page. Each Node run gets an isolated process.
 The wall-clock floor is the single longest test, not the sum of all of them.
 
 **Run the suite before you open a PR.** Several tests exist because a
@@ -95,8 +97,8 @@ deliberately, update the test in the same commit and say so.
   `test(name, fn, { expectedPageErrors: ['pageerror: injected exception'] })`.
   Uncaught page exceptions carry the `pageerror:` prefix. Console errors
   use their message text.
-- **Renderer tests use a reproducible seed.** The opening group in
-  `tests/run.mjs`, from boot through the Stats row check, seeds the page's
+- **Renderer tests use a reproducible seed.** The opening browser group
+  registered in `tests/run.mjs`, from boot through the Stats row check, seeds the page's
   `Math.random` with `TEST_SEED` (default 1) and prints the seed on failure.
   Try another with `TEST_SEED=2 npm test -- --filter=callouts`.
 - **Each headless test has a 60-second limit**, including context setup and
@@ -122,7 +124,7 @@ deliberately, update the test in the same commit and say so.
 
 ## CI
 
-`.github/workflows/ci.yml` runs lint + the browser suite on every PR and on
+`.github/workflows/ci.yml` runs lint + the test suite on every PR and on
 pushes to `main`. Three things about it are load-bearing:
 
 - **Skipping is decided inside the workflow, never with `paths-ignore`.** A
@@ -160,8 +162,10 @@ js/
   ui-chrome.js      immersion hide/show of the main controls
   hud.js            the stats panel's strings — pure, and owns no DOM
   app.js            DOM wiring — the only module that touches the app's DOM
-tests/run.mjs       browser smoke tests and worker pool
-tests/server.mjs    local server for browser tests and scripts
+tests/run.mjs       test discovery and CLI
+tests/cases/        browser and Node test cases by area
+tests/lib/          worker pool, browser and Node harnesses, helpers and static server
+tests/server.mjs    compatibility entry point for the static server
 tests/audio-lifecycle.mjs  audio lifecycle tests with a fake Web Audio context
 tests/profile-still-field.mjs  Still Field performance harness
 scripts/            screenshot capture and other maintenance scripts
@@ -197,7 +201,7 @@ audio.subscribe(state => {
 This is not style preference. Playback stops on its own when the sleep timer
 fires, and updating the button inside its click handler is exactly how it ends
 up frozen on "pause" over silent audio at 3 a.m. That bug has already happened
-once; `tests/run.mjs` now guards against it.
+once; `tests/cases/audio.mjs` now guards against it.
 
 ## Inside the Still Field
 
@@ -256,14 +260,12 @@ has the reasoning and the worked examples; these are the rules themselves:
   that wrote into `#nerdHud` would be a second module touching the app's DOM, and
   the exception would then be citable by a third. `HUD_ROW_KEYS` is the shared
   contract: `defineRowMap()` rejects a missing or retired key once at boot, and
-  `tests/run.mjs` also fails naming any row still reading the `—` `index.html`
+  `tests/cases/hud.mjs` also fails naming any row still reading the `—` `index.html`
   seeded it with after the field starts.
 
-`tests/run.mjs` names the front door's whole export surface. Move code freely
-between these modules; that test is what tells you the door still opens. It also
-carries three `unit:` tests that import a module and call it directly — no DOM,
-under a second between them. Arithmetic belongs there, not in a six-second test
-that watches a field of nodes and infers the answer.
+`tests/cases/field.mjs` names the front door's whole export surface and exercises
+the initialised field. `tests/cases/unit.mjs` tests modules that can run directly
+in Node, including the palette, edge tables, transcript slots and HUD formatters.
 
 ## UI chrome & immersion
 
@@ -328,7 +330,7 @@ that watches a field of nodes and infers the answer.
   density, link reach, trail persistence, perspective, callout dwell, frame cap
   (30/45/60) and the three canvas-overlay chips, plus a reset. Every range must match the
   matching `STILL_*_MIN` / `STILL_*_MAX` pair in `constants.js` and every default
-  the matching `DEFAULTS` entry; `tests/run.mjs` asserts the defaults.
+  the matching `DEFAULTS` entry; `tests/cases/field.mjs` asserts the defaults.
 - Nodes keep a soft residual stroke-circle outline so a low-energy node stays
   legible instead of sinking into the background. The outline is scaled by the
   lifecycle envelope, so it still eases in at birth and out at death — the floor
@@ -348,7 +350,7 @@ needed; `app.js` binds from `data-type`. The type selector is a 3-column grid, s
 colours arrive in rows of three.
 
 Read the header comment in `js/noise.js` first — it carries three rules with
-teeth, and `tests/run.mjs` asserts all three:
+teeth, and `tests/cases/audio.mjs` asserts all three:
 
 - **Loudness is matched A-weighted, not on RMS.** Where the energy sits matters
   as much as how much of it there is. Equal-RMS put the first cut of green
@@ -374,7 +376,7 @@ the field's baseline opacity; mid and spark supply hue only.
 
 **Add a node detail mode** — add the name to `LABEL_MODE_NAMES` and a glyph to
 `MODE_HANDLE` in `js/still-field/modes.js` (both arrays must stay the same
-length — `tests/run.mjs` asserts it), then add the branch to
+length — `tests/cases/field.mjs` asserts it), then add the branch to
 `refreshNodeCallout()` in `js/still-field/callout-content.js` — **not**
 `callouts.js`, which is placement and paint and has no business in the diff for
 a new mode. `MODE_WEIGHTS` re-derives and normalises itself to a mean of one,
@@ -466,7 +468,7 @@ noise rather than the listening volume.
   layers alone. A gate above that makes the whole layer unreachable while the
   audio is paused, which is exactly what a gate of 0.55 did: the toggle read
   "on" and drew nothing, indefinitely. The field is deliberately alive when
-  paused, so the labels must be too. `tests/run.mjs` now guards this.
+  paused, so the labels must be too. `tests/cases/field.mjs` now guards this.
 - **Canvas labels must dodge the interface.** The canvas is painted *behind* the
   controls, so a label under a card is a `fillText` into a surface nobody can
   see — and at a phone viewport, where the control column spans the screen, that
@@ -517,7 +519,7 @@ noise rather than the listening volume.
 - **The Still Field canvas must stay transparent.** Its trail effect subtracts
   alpha with `destination-out`. Filling with a background colour instead drives
   the canvas opaque within seconds and buries the background gradient and the
-  Still Texture underneath it. `tests/run.mjs` guards this.
+  Still Texture underneath it. `tests/cases/field.mjs` guards this.
 - **Fades are asynchronous.** Anything scheduled after a fade must capture the
   node it intends to clean up, or it will tear down whatever happens to be
   playing when it fires.

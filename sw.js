@@ -1,4 +1,4 @@
-const VERSION = '6e69ff83d9c4';
+const VERSION = '9909cd9e1538';
 const scope = self.registration.scope;
 const cachePrefix = `complex-noise:${scope}:assets:`;
 const cacheName = cachePrefix + VERSION;
@@ -71,22 +71,9 @@ self.addEventListener('message', event => {
 
 async function navigate(request) {
   const snapshot = await caches.match(shell, { cacheName });
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2500);
-  try {
-    const response = await fetch(request, { cache: 'no-cache', signal: controller.signal });
-    if (!snapshot) return response;
-    // While a new worker waits, the active worker must serve its own HTML
-    // alongside its precached, unversioned module URLs.
-    if (response.ok && await response.clone().text() === await snapshot.clone().text()) {
-      return response;
-    }
-  } catch (error) {
-    if (!snapshot) throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
-  return snapshot;
+  // Use the same release for the shell and its unversioned module URLs.
+  // The browser checks sw.js separately while serving this cached release.
+  return snapshot ?? fetch(request);
 }
 
 self.addEventListener('fetch', event => {

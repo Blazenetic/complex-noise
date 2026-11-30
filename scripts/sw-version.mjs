@@ -1,5 +1,6 @@
 /** Verify the offline inventory and derive its cache version from shipped bytes. */
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +32,9 @@ try {
     const entries = await readdir(join(root, directory), { recursive: true, withFileTypes: true });
     for (const entry of entries) {
       if (entry.isFile()) {
-        expected.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+        const parts = relative(root, join(entry.parentPath, entry.name)).split(sep);
+        if (parts.some(part => part.startsWith('.'))) continue;
+        expected.push(parts.join('/'));
       }
     }
   }
@@ -44,8 +47,10 @@ try {
   }
 
   const hash = createHash('sha256');
-  for (const path of expected) {
-    const contents = await readFile(join(root, path));
+  for (const path of [...expected, 'sw.js'].sort()) {
+    const contents = path === 'sw.js'
+      ? Buffer.from(worker.replace(version[0], ''))
+      : await readFile(join(root, path));
     hash.update(`${path}\0${contents.length}\0`).update(contents);
   }
   const next = hash.digest('hex').slice(0, 12);

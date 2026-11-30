@@ -128,13 +128,17 @@ deliberately, update the test in the same commit and say so.
 ## Offline releases
 
 `VERSION` in `sw.js` is the first 12 hex characters of a SHA-256 over the
-sorted precache paths and their file contents. The worker itself is excluded.
+sorted precache paths and contents, plus `sw.js` with its `VERSION` line
+blanked. Dotfiles are excluded from the precache and the shipped directories.
 Update the list when shipped paths change. Run `npm run sw:version -- --write`
-after editing a precached file. Run `npm run sw:version` to print the expected
-value. `npm run check` verifies the version and inventory, and Pages validates
-them again against the packaged `_site` tree.
+after editing a precached file or the worker. Run `npm run sw:version` to print
+the expected value. `npm run check` verifies the version and inventory, and
+Pages validates them again against the packaged `_site` tree. Git checks out
+text with LF endings so the hash is stable across operating systems.
 
 Keep the worker at the app root and copy it unchanged into the Pages artifact.
+The active worker serves its cached HTML shell immediately when available.
+The browser checks for a new worker separately.
 On localhost, opt in with `?sw=1`. A new worker waits for the Reload control
 or for all tabs using the old worker to close. A reload requires an explicit
 click in the accepting tab while playback is paused.
@@ -143,10 +147,10 @@ Another tab's acceptance can move a playing tab to the new worker while its
 old JavaScript stays in memory. Any future dynamic `import()` must handle that
 mixed-version case. Keep eager modulepreloads in sync with the import graph.
 
-For an emergency worker retirement, keep the same `sw.js` URL and leave
-`VERSION` and `assets` intact for the artifact check. Replace the normal
-worker handlers with the following. The emergency worker serves through to the
-network and leaves the current page open.
+For an emergency worker retirement, keep the same `sw.js` URL and retain
+the `VERSION` and `assets` declarations for the artifact check. Replace the
+normal worker handlers with the following, then refresh the version. The
+emergency worker serves through to the network and leaves the current page open.
 
 ```js
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));

@@ -1914,7 +1914,11 @@ html:not([data-ui-chrome="hidden"]) footer {
   white-space: nowrap;
 }
 
-@media (521px <= width <= 600px) {
+#offlineUpdate:disabled {
+  pointer-events: none;
+}
+
+@media (521px <= width <= 734px) {
   html:not([data-ui-chrome="hidden"]) #offlineUpdate {
     /* Keep a row above the title, to the right of the floating Stats panel. */
     position: static;
@@ -1936,6 +1940,6 @@ html:not([data-ui-chrome="hidden"]) footer {
     inset-block-start: auto;
     inset-block-end: calc(16px + var(--safe-bottom));
     inset-inline: 12px auto;
-    max-width: calc(100% - 170px);
+    max-width: calc(100% - 210px);
   }
 }

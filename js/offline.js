@@ -20,7 +20,8 @@ export function subscribe(fn) {
 }
 
 function publish() {
-  const next = reloadReady || Boolean(workers.controller && registration.waiting);
+  const waiting = registration.waiting;
+  const next = reloadReady || Boolean(workers.controller && waiting && waiting.state !== 'redundant');
   if (next === available) return;
   available = next;
   const state = getState();
@@ -33,8 +34,18 @@ export function acceptUpdate() {
   if (reloadReady) {
     location.reload();
   } else if (workers.controller && registration.waiting) {
-    acceptedWorker = registration.waiting;
-    acceptedWorker.postMessage({ type: 'SKIP_WAITING' });
+    const worker = registration.waiting;
+    acceptedWorker = worker;
+    const clearRedundantAcceptance = () => {
+      if (worker.state !== 'activated' && worker.state !== 'redundant') return;
+      worker.removeEventListener('statechange', clearRedundantAcceptance);
+      if (worker.state === 'redundant' && acceptedWorker === worker) {
+        acceptedWorker = undefined;
+        publish();
+      }
+    };
+    worker.addEventListener('statechange', clearRedundantAcceptance);
+    worker.postMessage({ type: 'SKIP_WAITING' });
   }
 }
 

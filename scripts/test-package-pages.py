@@ -101,10 +101,14 @@ class PackagingTests(unittest.TestCase):
             .inline { background: url("data:image/svg+xml,example's"); }""")
         self.add_worker()
         self.write("tests/fixture.js", "/* not hosted */")
+        self.write("js/.local.js", "/* not hosted */")
+        self.write("icons/.draft/mark.svg", "/* not hosted */")
         artifact = self.root / "site"
         package_site(self.source, artifact)
         self.assertEqual((artifact / "sw.js").read_bytes(), (self.source / "sw.js").read_bytes())
         self.assertFalse((artifact / "tests").exists())
+        self.assertFalse((artifact / "js/.local.js").exists())
+        self.assertFalse((artifact / "icons/.draft").exists())
 
     def test_precache_path_missing_from_artifact_fails(self):
         self.write("js/leaf.js", "export const leaf = 1;")
@@ -116,6 +120,13 @@ class PackagingTests(unittest.TestCase):
     def test_precache_content_changes_require_a_new_version(self):
         self.add_worker()
         self.write("js/app.js", "// Changed without updating the worker version.")
+        with self.assertRaises(subprocess.CalledProcessError):
+            package_site(self.source, self.root / "site")
+
+    def test_worker_logic_changes_require_a_new_version(self):
+        self.add_worker()
+        worker = self.source / "sw.js"
+        worker.write_text(worker.read_text(encoding="utf-8") + "// Changed worker logic.\n", encoding="utf-8")
         with self.assertRaises(subprocess.CalledProcessError):
             package_site(self.source, self.root / "site")
 

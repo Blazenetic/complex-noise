@@ -263,7 +263,7 @@ export function registerBootCases(test) {
     'offline app must start audio');
   }, { allowServiceWorkers: true });
 
-  test('offline navigation uses the cache when the server holds the response', async page => {
+  test('offline navigation skips the held network response when the shell is cached', async page => {
     const origin = new URL(page.url()).origin;
     let held = false;
     const server = createServer(async (request, response) => {
@@ -282,7 +282,7 @@ export function registerBootCases(test) {
       await page.goto(address);
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
       await page.goto(address + '&hold=1', { timeout: 10000 });
-      assert(held, 'the navigation must reach the server before falling back');
+      assert(!held, 'a cached navigation must never request the held response');
       assertEqual(await page.locator('#status').textContent(), 'Ready', 'cached shell boots');
       assert(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'worker handled the reload');
     } finally {
@@ -356,7 +356,7 @@ export function registerBootCases(test) {
       assert(await page.evaluate(() => window.complexNoiseStill.getIsPlaying()), 'update leaves playback running');
 
       await page.evaluate(async () => (await import('/complex-noise/js/still-field.js')).setStillFieldNerd(true));
-      for (const width of [521, 600]) {
+      for (const width of [521, 600, 601, 650, 734]) {
         await page.setViewportSize({ width, height: 844 });
         const button = await update.boundingBox();
         const header = await page.locator('header').boundingBox();
@@ -366,23 +366,60 @@ export function registerBootCases(test) {
         assert(button.y + button.height <= header.y, `update control clears the title at ${width}px`);
       }
 
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#uiChromeMinimise').evaluate(button => button.click());
+      assertEqual(await page.getAttribute('html', 'data-ui-chrome'), 'hidden', 'check immersion layout');
+      const restore = page.locator('#uiChromeToggle');
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const button = await update.boundingBox();
+        const toggle = await restore.boundingBox();
+        assert(button.x + button.width <= toggle.x,
+          `update control ends at ${button.x + button.width}px, Show controls starts at ${toggle.x}px on ${width}px`);
+        assert(await restore.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + 1, box.top + box.height / 2);
+          return hit?.closest('#uiChromeToggle') === element;
+        }), `left edge of Show controls is tappable at ${width}px`);
+      }
+      await restore.click();
+      assertEqual(await page.getAttribute('html', 'data-ui-chrome'), 'visible', 'restore the primary controls');
+
       await second.reload();
       assertEqual(await second.locator('#fixtureRelease').textContent(), '1', 'waiting update pins the old shell');
       const module = await second.evaluate(async () => (await window.fetch('./js/constants.js')).text());
       assert(module.endsWith('// fixture release 1\n'), 'old shell uses the old module graph');
       await second.locator('#offlineUpdate').waitFor({ state: 'visible' });
-      await second.evaluate(() => { window.keptDocument = true; });
-      const controllerChanged = second.evaluate(() => new Promise(resolve => {
-        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true });
-      }));
+      await second.evaluate(() => {
+        window.keptDocument = true;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          window.controllerChanged = true;
+        }, { once: true });
+      });
 
-      await page.click('#playBtn', { force: true });
+      await page.locator('#playBtn').evaluate(button => button.click());
+      await until(page, () => !window.complexNoiseStill.getIsPlaying(), 5000, 'pause before accepting an update');
       assertEqual(await update.textContent(), 'Update ready · Reload', 'pausing only enables consent');
       assertEqual(await page.locator('#fixtureRelease').textContent(), '1', 'pausing does not reload');
+      await page.evaluate(async () => {
+        const pending = (await navigator.serviceWorker.ready).waiting;
+        pending.postMessage = () => { window.sentUpdate = true; };
+        window.retryUpdate = () => {
+          Object.defineProperty(pending, 'state', { configurable: true, value: 'redundant' });
+          pending.dispatchEvent(new Event('statechange'));
+          delete pending.state;
+          delete pending.postMessage;
+          pending.dispatchEvent(new Event('statechange'));
+        };
+      });
+      await update.click();
+      assert(await page.evaluate(() => window.sentUpdate), 'the first acceptance reached the waiting worker');
+      await page.evaluate(() => window.retryUpdate());
       await Promise.all([page.waitForNavigation(), update.click()]);
       assertEqual(await page.locator('#fixtureRelease').textContent(), '2', 'accepting tab reloads to the new shell');
       assertEqual(await page.locator('#status').textContent(), 'Ready', 'updated app boots');
-      assert(await controllerChanged, 'the other tab observes activation');
+      await until(second, () => window.controllerChanged, 5000, 'the other tab observes activation');
       assert(await second.evaluate(() => window.keptDocument), 'another tab accepting does not reload this tab');
 
       const names = await page.evaluate(() => window.caches.keys());

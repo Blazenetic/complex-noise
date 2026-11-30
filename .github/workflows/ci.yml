@@ -166,7 +166,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -265,20 +265,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # The owner controls the cutover in Settings → Pages. The first green
-      # main run can package the site while the branch publisher is still live.
-      - name: Read the Pages publishing source
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          build_type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
-          echo "build_type=$build_type" >> "$GITHUB_OUTPUT"
-          if [ "$build_type" != "workflow" ]; then
-            echo "The Pages source is $build_type. Deployment awaits the owner's switch to GitHub Actions." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - name: Deploy the validated artifact
         id: deployment
-        if: steps.source.outputs.build_type == 'workflow'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

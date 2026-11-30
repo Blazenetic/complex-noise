@@ -66,6 +66,27 @@ export function watchReducedMotion() {
   }
 }
 
+let resolutionQuery;
+
+/** Follow device-scale changes even when the CSS viewport stays the same. */
+export function watchDevicePixelRatio(onChange) {
+  if (resolutionQuery || !window.matchMedia) return;
+
+  function arm() {
+    // Track the uncapped value so a move between high-DPR displays can still
+    // rearm the query for a later move back below the cap.
+    resolutionQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    resolutionQuery.addEventListener?.('change', onResolutionChange, { once: true });
+  }
+
+  function onResolutionChange() {
+    arm();
+    onChange();
+  }
+
+  arm();
+}
+
 /**
  * Snap a CSS-pixel coordinate to the device pixel grid.
  *
@@ -89,8 +110,11 @@ export function measureViewport() {
 
 function sizeCanvas(canvas, ctx) {
   if (!canvas || !ctx) return;
-  canvas.width = Math.floor(view.w * view.dpr);
-  canvas.height = Math.floor(view.h * view.dpr);
+  const width = Math.floor(view.w * view.dpr);
+  const height = Math.floor(view.h * view.dpr);
+  // Even assigning the current size clears the bitmap and the context state.
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   canvas.style.width = view.w + 'px';
   canvas.style.height = view.h + 'px';
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);

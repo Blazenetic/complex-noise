@@ -16,7 +16,7 @@
  *   spatial grid, so only pairs inside the 5-cell half-neighbourhood are
  *   visited; a pair that stops being visited freezes its envelope at whatever
  *   strength it held. That is why `clearLinksFor()` is called on respawn and on
- *   world wrap, and why a resize drops link state wholesale.
+ *   world wrap, and why an aspect change drops link state wholesale.
  * - **Every node is created by one object literal.** One shape means one hidden
  *   class, and a monomorphic property load in the four passes that read these
  *   150 objects thirty times a second. Adding a field means adding it to
@@ -24,7 +24,7 @@
  */
 
 import { PHI, TAU, smoothstep } from './math.js';
-import { view, surfaces, measureViewport } from './view.js';
+import { view, surfaces, measureViewport, watchDevicePixelRatio } from './view.js';
 import { settings } from './settings.js';
 import { world, targetNodeCount, measureWorld, WORLD_MARGIN } from './world.js';
 import { buildGrid } from './grid.js';
@@ -282,6 +282,9 @@ export function applyNodeCount() {
  */
 export function resizeField() {
   if (!surfaces.field) return;
+  watchDevicePixelRatio(resizeField);
+  const prevViewportW = view.w;
+  const prevViewportH = view.h;
   const prevW = world.w;
   const prevH = world.h;
 
@@ -300,15 +303,13 @@ export function resizeField() {
         n.x *= sx;
         n.y *= sy;
       }
-      // A rescale moves every node at once, and an aspect-ratio change moves
-      // them relative to one another. That is precisely the discontinuity the
-      // spatial grid cannot see: a pair that leaves the visited
-      // half-neighbourhood is never tested again, so its envelope freezes at
-      // whatever strength it last held — a line that stays lit between two
-      // nodes that are no longer near each other. Dropping every strength
-      // costs one re-attack nobody can see, on an event that is already
-      // debounced to 150 ms.
-      population.links.fill(0);
+      // Compare the integer viewport dimensions by cross multiplication.
+      // Ratios of derived world sizes can differ even during uniform scaling.
+      // An aspect change can move pairs outside the grid's visited
+      // neighbourhood and strand their envelope strengths.
+      if (view.w * prevViewportH !== view.h * prevViewportW) {
+        population.links.fill(0);
+      }
     }
   }
 

@@ -6,11 +6,12 @@ const init = () => {
 };
 for (const stallMs of [0, 60, 150, 400]) {
 const res = await run(async page => {
+  await page.evaluate(scale => { window.__inputScale = scale; }, Number(process.env.AUDIO_PROBE_SCALE ?? 0.5));
   await page.click('#playBtn', { force: true });
   await page.waitForTimeout(1500);
   return await page.evaluate(async stall => {
     const ctx = (await import('/js/audio.js')).getAudioContext();
-    const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1);
+    const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1 / window.__inputScale);
     const cb = ctx.createBuffer.bind(ctx);
     // simulate slow phone generation by burning main-thread time inside createBuffer
     AudioContext.prototype.createBuffer = function (...a) { const t = performance.now(); while (performance.now() - t < stall); return cb(...a); };

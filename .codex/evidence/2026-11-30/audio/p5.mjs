@@ -7,7 +7,15 @@ const res = await run(async page => page.evaluate(async () => {
   ];
   for (const type of ['brown','pink','fan','white']) for (const [name,l,m,h,v] of cases) {
     const ctx = new OfflineAudioContext(1, 48000*6, 48000);
-    const buf = generateNoiseBuffer(ctx, type);
+    const random = Math.random;
+    let seed = 1;
+    Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    let buf;
+    try {
+      buf = generateNoiseBuffer(ctx, type);
+    } finally {
+      Math.random = random;
+    }
     const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
     const f1 = ctx.createBiquadFilter(); f1.type='lowshelf'; f1.frequency.value=220; f1.gain.value=l;
     const f2 = ctx.createBiquadFilter(); f2.type='peaking'; f2.frequency.value=1000; f2.Q.value=.85; f2.gain.value=m;

@@ -35,7 +35,7 @@ import {
   EQ_MAX_DB,
 } from './constants.js';
 import { write, writeThrottled, read, readNumber, readEnum, clamp } from './storage.js';
-import { generateNoiseBuffer } from './noise.js';
+import { generateMeasuredNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
 let audioCtx = null;
@@ -52,6 +52,9 @@ const EQ_SMOOTH_S = 0.04;
 const TRIM_ATTACK_S = 0.008;
 const TRIM_RELEASE_S = 0.12;
 const SOFT_KNEE = 0.8;
+const SHAPER_SCALE = 0.5;
+// Allow for rare peaks in the EQ contribution estimated from sampled power.
+const EQ_DELTA_CREST = 5.15;
 const SPECTRUM_SIZE = 4096;
 const EQ_FILTERS = [
   ['lowshelf', 220],
@@ -250,7 +253,7 @@ function createEqResponse(sampleRate, filters) {
   return {
     filters, frequencies,
     magnitudes: filters.map(() => new Float32Array(binCount)),
-    phase: new Float32Array(binCount),
+    phases: filters.map(() => new Float32Array(binCount)),
     real: new Float64Array(SPECTRUM_SIZE),
     imag: new Float64Array(SPECTRUM_SIZE),
     window: Float64Array.from({ length: SPECTRUM_SIZE }, (_, i) =>
@@ -268,21 +271,11 @@ function createEqResponse(sampleRate, filters) {
   };
 }
 
-function measureBuffer(data, { real, imag, window, reverse, cos, sin }) {
-  let peak = 0;
-  let squares = 0;
-  for (let i = 0; i < data.length; i++) {
-    const sample = data[i];
-    peak = Math.max(peak, Math.abs(sample));
-    squares += sample * sample;
-  }
-  const rms = Math.sqrt(squares / data.length);
-
-  // Average four Hann-windowed FFTs spaced across the loop. The full-buffer
-  // crest captures rare peaks, while this bounded sample estimates band power.
+function measureSpectrum(data, { real, imag, window, reverse, cos, sin }) {
+  // Read only two short windows from the completed (seam-corrected) loop.
   const power = new Float64Array(SPECTRUM_SIZE / 2 + 1);
-  for (let block = 0; block < 4; block++) {
-    const offset = Math.floor((data.length - SPECTRUM_SIZE) * block / 3);
+  for (let block = 0; block < 2; block++) {
+    const offset = Math.floor((data.length - SPECTRUM_SIZE) * (2 * block + 1) / 4);
     imag.fill(0);
     for (let i = 0; i < SPECTRUM_SIZE; i++) real[reverse[i]] = data[offset + i] * window[i];
     for (let width = 2; width <= SPECTRUM_SIZE; width *= 2) {
@@ -307,29 +300,34 @@ function measureBuffer(data, { real, imag, window, reverse, cos, sin }) {
       power[i] += mirror * (real[i] ** 2 + imag[i] ** 2);
     }
   }
-  return { peak, rms, crest: rms > 0 ? peak / rms : 0, power, totalPower: power.reduce((a, b) => a + b) };
+  return { power, totalPower: power.reduce((a, b) => a + b) };
 }
 
-function getEqLevel(model, { filters, frequencies, magnitudes, phase }) {
+function getEqDeltaRms(model, { filters, frequencies, magnitudes, phases }) {
   const gains = [stillEqLow, stillEqMid, stillEqHigh];
-  if (!model.totalPower || gains.every(gain => gain === 0)) return model.rms;
+  if (!model.totalPower || gains.every(gain => gain === 0)) return 0;
 
   // Unconnected filters measure the target response while the live EQ settles.
   filters.forEach((filter, i) => {
     filter.gain.value = gains[i];
-    filter.getFrequencyResponse(frequencies, magnitudes[i], phase);
+    filter.getFrequencyResponse(frequencies, magnitudes[i], phases[i]);
   });
   const [low, mid, high] = magnitudes;
+  const [lowPhase, midPhase, highPhase] = phases;
   let power = 0;
   for (let i = 0; i < frequencies.length; i++) {
-    power += model.power[i] * (low[i] * mid[i] * high[i]) ** 2;
+    const magnitude = low[i] * mid[i] * high[i];
+    const phase = lowPhase[i] + midPhase[i] + highPhase[i];
+    // |H − 1|² includes changes in phase as well as in level.
+    const difference = (magnitude - 1) ** 2 + 4 * magnitude * Math.sin(phase / 2) ** 2;
+    power += model.power[i] * difference;
   }
   return model.rms * Math.sqrt(power / model.totalPower);
 }
 
 function getEqTrim(model) {
   if (!model || (stillEqLow === 0 && stillEqMid === 0 && stillEqHigh === 0)) return 1;
-  const predictedPeak = currentVolume * model.eqLevel * model.crest;
+  const predictedPeak = currentVolume * (model.peak + EQ_DELTA_CREST * model.deltaRms);
   // If the natural flat peak exceeds the knee, use that peak as the reference
   // so trim stays continuous at flat EQ. The final shaper handles those peaks.
   const ceiling = Math.max(SOFT_KNEE, currentVolume * model.peak);
@@ -338,9 +336,11 @@ function getEqTrim(model) {
 
 function softCeilingCurve() {
   return Float32Array.from({ length: 2049 }, (_, i) => {
-    const input = i / 1024 - 1;
-    const excess = Math.max(0, Math.abs(input) - SOFT_KNEE);
-    return input - Math.sign(input) * excess ** 2 / 0.4;
+    const input = (i / 1024 - 1) / SHAPER_SCALE;
+    if (Math.abs(input) <= SOFT_KNEE) return input;
+    // Unit slope at the knee, easing to zero slope at two original units.
+    const remaining = (2 - Math.abs(input)) / (2 - SOFT_KNEE);
+    return Math.sign(input) * (0.9 - 0.1 * remaining ** 12);
   });
 }
 
@@ -384,7 +384,7 @@ function buildAudioGraph() {
     ceiling.oversample = 'none';
 
     response = createEqResponse(context.sampleRate, makeFilters(true));
-    volume.gain.setValueAtTime(currentVolume, 0);
+    volume.gain.setValueAtTime(SHAPER_SCALE * currentVolume, 0);
     transport.gain.setValueAtTime(0, 0);
     const chain = [...live, meter, volume, transport, ceiling, context.destination];
     for (let i = 1; i < chain.length; i++) chain[i - 1].connect(chain[i]);
@@ -458,9 +458,9 @@ function disposeSource(node) {
 }
 
 function startSource() {
-  const buffer = generateNoiseBuffer(audioCtx, currentType);
-  const model = measureBuffer(buffer.getChannelData(0), eqResponse);
-  model.eqLevel = getEqLevel(model, eqResponse);
+  const { buffer, peak, rms } = generateMeasuredNoiseBuffer(audioCtx, currentType);
+  const model = { peak, rms, ...measureSpectrum(buffer.getChannelData(0), eqResponse) };
+  model.deltaRms = getEqDeltaRms(model, eqResponse);
   const trim = getEqTrim(model);
   let candidate = null;
   try {
@@ -471,7 +471,7 @@ function startSource() {
     candidate.start();
     // The transport is muted here. Start with the new buffer's gain before
     // fading in and keep the previous model if preparation or start fails.
-    volumeGain.gain.setValueAtTime(currentVolume * trim, audioCtx.currentTime);
+    volumeGain.gain.setValueAtTime(SHAPER_SCALE * currentVolume * trim, audioCtx.currentTime);
   } catch (err) {
     disposeSource(candidate);
     throw err;
@@ -728,14 +728,14 @@ function smoothParam(param, value, timeConstant) {
 function updateListeningGain(timeConstant) {
   if (!volumeGain || audioCtx.state === 'closed') return;
   const trim = getEqTrim(sourceLevel);
-  smoothParam(volumeGain.gain, currentVolume * trim, trim < eqTrim ? TRIM_ATTACK_S : timeConstant);
+  smoothParam(volumeGain.gain, SHAPER_SCALE * currentVolume * trim, trim < eqTrim ? TRIM_ATTACK_S : timeConstant);
   eqTrim = trim;
 }
 
 function updateEqBand(node, key, gain) {
   writeThrottled(key, gain);
   if (!node || audioCtx.state === 'closed') return;
-  if (sourceLevel) sourceLevel.eqLevel = getEqLevel(sourceLevel, eqResponse);
+  if (sourceLevel) sourceLevel.deltaRms = getEqDeltaRms(sourceLevel, eqResponse);
   // Bring attenuation in faster than a boost and restore gain after cuts settle.
   updateListeningGain(TRIM_RELEASE_S);
   smoothParam(node.gain, gain, EQ_SMOOTH_S);

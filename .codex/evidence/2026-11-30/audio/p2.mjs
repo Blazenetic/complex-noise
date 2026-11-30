@@ -7,13 +7,14 @@ const init = () => {
 // sanity + TECH-03 + fade-in/volume
 const res = await run(async page => {
   const out = {};
+  await page.evaluate(scale => { window.__inputScale = scale; }, Number(process.env.AUDIO_PROBE_SCALE ?? 0.5));
   await page.click('#playBtn', { force: true });
   await page.waitForTimeout(1500);
   out.sanityMetric = await page.evaluate(async () => { const a = (await import('/js/audio.js')).getAnalyser(); const d = new Uint8Array(a.frequencyBinCount); a.getByteFrequencyData(d); return Math.max(...d); });
   // TECH-03: colour switch then volume input
   for (const withVol of [false, true]) {
     out['tech03_' + withVol] = await page.evaluate(async withVol => {
-      const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1);
+      const outputGain = () => window.__gains.reduce((product, node) => product * node.gain.value, 1 / window.__inputScale);
       const ctx = (await import('/js/audio.js')).getAudioContext();
       const audio = await import('/js/audio.js');
       const startedAt = [];

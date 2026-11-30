@@ -1,5 +1,136 @@
 import { assert, assertEqual, clickPlay, storage, until } from '../lib/helpers.mjs';
 
+let renderId = 0;
+
+/** Render the product graph with the pre-shaper signal on the second channel. */
+export async function renderEqGraph({
+  type, volume, eq = [0, 0, 0], seed = 1, seconds = 13, step, inputScale = 0.5,
+}) {
+  const sampleRate = 48000;
+  const context = new OfflineAudioContext(2, seconds * sampleRate, sampleRate);
+  const gainNodes = [];
+  const createGain = context.createGain.bind(context);
+  context.createGain = () => {
+    const node = createGain();
+    gainNodes.push(node);
+    return node;
+  };
+  let shaper;
+  const createWaveShaper = context.createWaveShaper.bind(context);
+  context.createWaveShaper = () => (shaper = createWaveShaper());
+  let preparationMs;
+  const createBuffer = context.createBuffer.bind(context);
+  const createSource = context.createBufferSource.bind(context);
+  let bufferAt;
+  context.createBuffer = (...args) => {
+    bufferAt = performance.now();
+    return createBuffer(...args);
+  };
+  context.createBufferSource = () => {
+    const source = createSource();
+    const start = source.start.bind(source);
+    source.start = (...args) => {
+      preparationMs = performance.now() - bufferAt;
+      return start(...args);
+    };
+    return source;
+  };
+
+  const audio = await import(`/js/audio.js?eq-render=${renderId++}`);
+  const setBands = [audio.setStillEqLow, audio.setStillEqMid, audio.setStillEqHigh];
+  const originalContext = window.AudioContext;
+  const random = Math.random;
+  const simulateRunning = () => Object.defineProperty(context, 'state', {
+    configurable: true, value: 'running',
+  });
+  window.AudioContext = function () { return context; };
+  simulateRunning();
+  Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  try {
+    audio.setTimerHours(0);
+    audio.setType(type);
+    audio.setVolume(volume);
+    setBands.forEach((set, i) => set(eq[i]));
+    await audio.play();
+  } finally {
+    Math.random = random;
+    window.AudioContext = originalContext;
+    delete context.state;
+  }
+
+  shaper.disconnect();
+  const merger = context.createChannelMerger(2);
+  shaper.connect(merger, 0, 0);
+  gainNodes[1].connect(merger, 0, 1);
+  merger.connect(context.destination);
+
+  const suspended = step && context.suspend(step.at);
+  const rendering = context.startRendering();
+  if (suspended) {
+    await suspended;
+    simulateRunning();
+    try {
+      for (const [band, gain] of step.changes) setBands[band](gain);
+    } finally {
+      delete context.state;
+      await context.resume();
+    }
+  }
+  const rendered = await rendering;
+  const trim = gainNodes[0].gain.value / Math.fround(volume * inputScale);
+  audio.stop(false);
+  return {
+    pre: rendered.getChannelData(1).map(sample => sample / inputScale),
+    post: rendered.getChannelData(0),
+    trim, preparationMs, curve: shaper.curve, oversample: shaper.oversample,
+  };
+}
+
+/** Measure a peak over a common sample range in original signal units. */
+export function signalPeak(samples, start = 0) {
+  let peak = 0;
+  for (let i = start; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  return peak;
+}
+
+/** Render a full loop in each corner, plus a separate flat unity control. */
+export async function scanEqCorners(type, seeds, inputScale = 0.5) {
+  const rows = [];
+  for (const volume of [0.22, 0.5, 1]) {
+    for (const low of [-12, 0, 12]) for (const mid of [-12, 0, 12]) for (const high of [-12, 0, 12]) {
+      const eq = [low, mid, high];
+      for (const seed of seeds) {
+        const { pre, post, trim } = await renderEqGraph({ type, volume, eq, seed, inputScale });
+        rows.push({ type, volume, eq, seed, pre: signalPeak(pre), post: signalPeak(post), trim });
+      }
+    }
+  }
+  return rows;
+}
+
+/** Compare transitions and settled endpoints over the same source samples. */
+export async function scanEqSteps(type, band) {
+  const results = [];
+  for (const volume of [0.5, 1]) for (const seed of [1, 2, 3]) {
+    const base = { type, volume, seed, seconds: 2 };
+    const at = 1;
+    const offset = at * 48000 - 128;
+    const eq = gain => [0, 0, 0].map((value, i) => i === band ? gain : value);
+    const settled = new Map();
+    for (const gain of [-12, 0, 12]) {
+      const { pre } = await renderEqGraph({ ...base, eq: eq(gain) });
+      settled.set(gain, signalPeak(pre, offset));
+    }
+    for (const [from, to] of [[-12, 12], [12, -12], [0, 12], [12, 0]]) {
+      const { pre } = await renderEqGraph({ ...base, eq: eq(from), step: { at, changes: [[band, to]] } });
+      const reference = Math.max(settled.get(from), settled.get(to));
+      const peak = signalPeak(pre, offset);
+      results.push({ volume, seed, from, to, db: 20 * Math.log10(peak / reference) });
+    }
+  }
+  return results;
+}
+
 /** Register the playback browser cases. */
 export function registerPlaybackCases(test) {
   test('all six noise colours are wired, exclusive and persisted', async page => {
@@ -255,156 +386,53 @@ export function registerPlaybackCases(test) {
     }
   });
 
-  test('EQ trim preserves flat and under-knee levels across all colours', async page => {
-    const cases = await page.evaluate(async () => {
-      const { NOISE_TYPES } = await import('/js/constants.js');
-      const results = [];
-      for (const type of NOISE_TYPES) {
-        for (const [volume, low, high, mid = 0] of [
-          [0.5, 0, 0], [1, 0, 0], [0.22, 6, 0], [0.5, -12, 0, -6],
-          [1, 12, 0], [1, 0, 12], [0.5, 12, 12, 12],
-        ]) {
-          results.push(await render({ type, volume, low, mid, high }));
-        }
-      }
-      results.push(await render({ type: 'brown', volume: 1, low: 0.001, mid: 0, high: 0 }));
-      async function render({ type, volume, low, mid, high }) {
-        const sampleRate = 48000;
-        const context = new OfflineAudioContext(1, 12 * sampleRate, sampleRate);
-        const createGain = context.createGain.bind(context);
-        const gainNodes = [];
-        context.createGain = () => {
-          const node = createGain();
-          gainNodes.push(node);
-          return node;
-        };
-        const createWaveShaper = context.createWaveShaper.bind(context);
-        let ceiling;
-        context.createWaveShaper = () => (ceiling = createWaveShaper());
-        const audio = await import(`/js/audio.js?offline=${results.length}`);
-        audio.setTimerHours(0);
-        audio.setType(type);
-        audio.setVolume(volume);
-        audio.setStillEqLow(low);
-        audio.setStillEqMid(mid);
-        audio.setStillEqHigh(high);
-
-        // Build the real graph with a deterministic buffer before starting the offline clock.
-        const originalContext = window.AudioContext;
-        window.AudioContext = function () { return context; };
-        Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
-        const random = Math.random;
-        let seed = 1;
-        Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-        try {
-          await audio.play();
-        } finally {
-          Math.random = random;
-          window.AudioContext = originalContext;
-          delete context.state;
-        }
-
-        const samples = (await context.startRendering()).getChannelData(0);
-        let peak = 0;
-        for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-        const curve = ceiling.curve;
-        const midpoint = (curve.length - 1) / 2;
-        const trim = gainNodes[0].gain.value / volume;
-        audio.stop(false);
-        return { type, low, mid, high, volume, peak, trim, oversample: ceiling.oversample,
-          linearPoint: curve[midpoint + midpoint / 2], endpoints: [curve[0], curve[curve.length - 1]] };
-      }
-      return results;
+  test('soft ceiling stays linear below the knee and rounds peaks through two original units', async page => {
+    const { curve, oversample, trim, nearFlatTrim, postPeak } = await page.evaluate(async () => {
+      const { renderEqGraph, signalPeak } = await import('/tests/cases/audio.mjs');
+      const { post, curve, oversample, trim } = await renderEqGraph({ type: 'brown', volume: 1 });
+      const nearFlat = await renderEqGraph({ type: 'brown', volume: 1, eq: [0.001, 0, 0] });
+      return { curve: [...curve], oversample, trim, nearFlatTrim: nearFlat.trim, postPeak: signalPeak(post) };
     });
-    for (const { type, low, mid, high, volume, peak, trim, oversample, linearPoint, endpoints } of cases) {
-      const label = `${type} EQ ${low}/${mid}/${high} at volume ${volume}`;
-      assert(peak > 0 && peak <= 0.900001, `${label} has an invalid peak of ${peak}`);
-      assertEqual(oversample, 'none', `${label} shaper oversampling`);
-      assertEqual(linearPoint, 0.5, `${label} stays linear below the knee`);
-      assert(endpoints.every(value => Math.abs(Math.abs(value) - 0.9) < 0.000001),
-        `${label} should have a soft ceiling of ±0.9`);
-      if (volume === 0.22 || (low <= 0 && mid <= 0 && high <= 0) || (type === 'white' && low === 12 && high === 0)) {
-        assert(Math.abs(trim - 1) < 1e-6, `${label} should use unity trim, got ${trim}`);
-      }
-      if (type === 'brown' && volume === 1 && !low && !high) {
-        assert(peak > 0.8, `${label} should exercise the shaper at unity trim`);
-      }
-      if (low === 0.001) {
-        assert(trim > 0.999 && trim <= 1, `${label} trim should approach unity from above the flat knee`);
-      }
-      if ((type === 'brown' && low === 12) || (type === 'white' && high === 12)) {
-        assert(trim > 0 && trim < 1, `${label} should reserve headroom`);
-      }
-    }
+    assertEqual(oversample, 'none', 'shaper oversampling');
+    assertEqual(trim, 1, 'flat EQ keeps the natural peaks');
+    assert(nearFlatTrim > 0.999 && nearFlatTrim <= 1, 'trim approaches unity at flat EQ');
+    assert(postPeak > 0.8 && postPeak <= 0.900001, `flat brown should reach the shoulder, got ${postPeak}`);
+    const midpoint = (curve.length - 1) / 2;
+    assertEqual(curve[midpoint + midpoint / 4], 0.5, 'linear at 0.5 original units');
+    assert(Math.abs(curve.at(-1) - 0.9) < 1e-6 && Math.abs(curve[0] + 0.9) < 1e-6,
+      'the curve has a ceiling of ±0.9');
+    assert(curve[midpoint * 1.5] < curve[midpoint * 1.75], 'the shoulder continues beyond 1 original unit');
   });
 
-  test('EQ steps stay within 0.5 dB of the louder settled output on matching samples', async page => {
-    const results = await page.evaluate(async () => {
-      const sampleRate = 48000;
-      const stepTime = 1;
-      let id = 0;
-      async function render(type, band, volume, seed, from, to = from) {
-        const context = new OfflineAudioContext(1, 2 * sampleRate, sampleRate);
-        const audio = await import(`/js/audio.js?eq-step=${id++}`);
-        const random = Math.random;
-        const originalContext = window.AudioContext;
-        const setBand = band === 'low' ? audio.setStillEqLow : audio.setStillEqHigh;
-        window.AudioContext = function () { return context; };
-        Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
-        Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-        try {
-          audio.setTimerHours(0);
-          audio.setType(type);
-          audio.setVolume(volume);
-          audio.setStillEqLow(0);
-          audio.setStillEqMid(0);
-          audio.setStillEqHigh(0);
-          setBand(from);
-          await audio.play();
-        } finally {
-          Math.random = random;
-          window.AudioContext = originalContext;
-          delete context.state;
+  for (const type of ['brown', 'pink', 'white', 'green', 'fan', 'rain']) {
+    test(`EQ corners keep ${type} below 1.0 before the shaper`, async page => {
+      const rows = await page.evaluate(async type => {
+        const { scanEqCorners } = await import('/tests/cases/audio.mjs');
+        return scanEqCorners(type, [1]);
+      }, type);
+      for (const { volume, eq, pre, post, trim } of rows) {
+        const label = `${type} EQ ${eq.join('/')} at volume ${volume}`;
+        if (eq.every(gain => gain === 0)) {
+          assertEqual(trim, 1, `${label} unity trim`);
+        } else {
+          assert(pre <= 1, `${label} reached ${pre} before the shaper`);
         }
-        const step = from !== to && context.suspend(stepTime);
-        const rendering = context.startRendering();
-        if (step) {
-          await step;
-          // The offline render clock is parked at the change quantum.
-          Object.defineProperty(context, 'state', { configurable: true, value: 'running' });
-          setBand(to);
-          delete context.state;
-          await context.resume();
-        }
-        const data = (await rendering).getChannelData(0);
-        audio.stop(false);
-        let peak = 0;
-        // Compare the exact same one-second slice from the same source seed
-        // in each take. Include the suspended quantum and the release tail.
-        for (let i = stepTime * sampleRate - 128; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
-        return peak;
+        assert(post > 0 && post <= 0.900001, `${label} has an invalid destination peak of ${post}`);
       }
-
-      const results = [];
-      for (const [type, band] of [['brown', 'low'], ['white', 'high']]) {
-        for (const volume of [0.5, 1]) {
-          for (const seed of [1, 2, 3]) {
-            const reference = Math.max(await render(type, band, volume, seed, 0),
-              await render(type, band, volume, seed, 12));
-            for (const [from, to] of [[0, 12], [12, 0]]) {
-              const peak = await render(type, band, volume, seed, from, to);
-              results.push({ type, band, volume, seed, from, to, peak, reference });
-            }
-          }
-        }
-      }
-      return results;
     });
-    for (const { type, band, volume, seed, from, to, peak, reference } of results) {
-      const delta = 20 * Math.log10(peak / reference);
-      assert(delta <= 0.5, `${type} ${band} ${from}→${to} dB, volume ${volume}, seed ${seed}: peak ${delta.toFixed(3)} dB above the reference`);
-    }
-  });
+  }
+
+  for (const [type, band] of [['brown', 0], ['green', 1], ['white', 2]]) {
+    test(`EQ steps on ${type} stay within 0.5 dB of the louder settled pre-shaper peak`, async page => {
+      const results = await page.evaluate(async ({ type, band }) => {
+        const { scanEqSteps } = await import('/tests/cases/audio.mjs');
+        return scanEqSteps(type, band);
+      }, { type, band });
+      for (const { volume, seed, from, to, db } of results) {
+        assert(db <= 0.5, `${type} band ${band} ${from}→${to} dB at volume ${volume}, seed ${seed}: peak ${db.toFixed(3)} dB above reference`);
+      }
+    });
+  }
 
   test('every colour is level-matched, has headroom, and loops without a seam', async page => {
     // Three separate regressions live here, all of them things you only notice

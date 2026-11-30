@@ -76,73 +76,53 @@ interrupted. Colour replacement waits for the dip during playback and starts a
 full 250 ms rise after generating the new buffer. A failed replacement restores
 the existing loop.
 
-EQ changes use a 40 ms time constant. Each generated buffer is scanned for
-peak and RMS. Four evenly spaced, Hann-windowed 4,096-sample FFTs estimate its
-power spectrum using reusable scratch arrays. Three unconnected EQ filters
-measure the target cascade. Weighting the squared magnitudes by the buffer
-spectrum gives the estimated EQ-adjusted RMS. Multiply this by the measured
-peak-to-RMS ratio and the requested volume to predict the output peak. Volume
-changes reuse the EQ-adjusted level. A colour change replaces the model only
-when the new source starts successfully. The model requires no per-frame work.
+EQ changes use a 40 ms time constant. Each generator accumulates peak and RMS
+from its final samples, counting the loop head on the seam pass. Two
+Hann-windowed 4,096-sample FFTs estimate the loop's spectrum around the quarter
+and three-quarter points using reusable scratch arrays. Three unconnected EQ filters measure the
+complex response of the target cascade. For a flat signal $x$ and cascade
+response $H$, the spectrum weighted by $|H - 1|^2$ estimates the RMS of the
+EQ contribution $d = (H - 1)x$. The pre-shaper peak estimate is requested
+volume × (flat peak + 5.15 × RMS of that contribution). The multiplier allows
+for rare peaks, and the estimate includes changes in phase. Volume changes
+reuse the estimate. A colour change replaces the model only after the new
+source starts successfully. The model requires no per-frame work.
 
-Trim is unity under the effective knee. Above it, trim is the knee divided by
-the predicted peak. The effective knee is the greater of 0.8 and the
-buffer's unfiltered peak at the requested volume. This exception lets trim
-approach unity continuously at flat EQ, including at full volume. At 48 kHz,
-seeds 1–3 produced flat peaks of 0.969, 0.872 and 0.822 for brown, 0.900,
-0.885 and 0.856 for pink, and 0.937, 0.830 and 0.868 for fan. White, green
-and rain peaked at or below 0.500, 0.609 and 0.637 respectively.
+The effective trim ceiling is the greater of 0.8 and the buffer's unfiltered
+peak at the requested volume. If the estimate exceeds that ceiling, trim is
+the ceiling divided by the estimate. Flat EQ always has exactly unity trim,
+so natural peaks reach the shaper at the requested volume. The trim converges
+to unity as the EQ returns to flat. With strong boosts, extra attenuation can
+cause the affected band and overall loudness to plateau. Strong cuts can also
+engage trim because the estimate includes the full change to the waveform.
+EQ still changes the spectral balance.
 
-When an EQ change needs more attenuation, the listening gain moves towards
-it with an 8 ms time constant. Gain recovery uses 120 ms so it follows the
-settling filters. The final WaveShaper preserves small signals and rounds
-peaks from 0.8 to 1.0 towards ±0.9. Its input clamps beyond ±1. EQ can change
-the shape of a noise distribution, so its original crest factor predicts
-peaks approximately. In the seeded renders, white treble +12 reached 1.273
-before the shaper at both tested volumes and 0.900 at the destination.
+When an EQ change needs more attenuation, the listening gain moves towards it
+with an 8 ms time constant. Gain recovery uses 120 ms so it follows the
+settling filters. The listening gain also pre-scales by 0.5. The final
+WaveShaper compensates for that scaling below 0.8 in original signal units
+and smoothly approaches ±0.9 across the shoulder, with its input range
+extending to ±2 original units. The shaper is always in the graph and uses
+no oversampling.
 
 ### Chromium output measurements
 
-The product graph rendered a 12-second seeded buffer at 48 kHz. RMS compares
-destination samples after the first second against flat EQ at the same
-volume and seed. Trim reports the controller's independent gain contribution.
-All eight settings in the table used 0 dB trim at the default 0.22 volume.
+The corner scan renders each of the six colours at volumes 0.22, 0.5 and 1
+for all non-flat combinations of −12, 0 and +12 dB, with flat controls at
+each volume. It measures the app's pre-shaper signal in original units and
+the corresponding destination samples. The transition test compares peaks
+in the same buffer slice before the shaper. It covers both directions for
+−12 ↔ +12 dB and 0 ↔ +12 dB at volumes 0.5 and 1, using brown bass, green
+mid-band and white treble. See the [round-two evidence](../.codex/evidence/2026-11-30/audio/eq-round2.md)
+for the seed sets, full corner results, attack mutation and matched transport
+and preparation measurements.
 
-| Colour | EQ boost (dB) | Volume | Output RMS vs flat (dB) | Trim (dB) |
-| --- | --- | ---: | ---: | ---: |
-| Brown | Bass +6 | 0.5 | +4.25 | 0.00 |
-| Brown | Bass +12 | 0.5 | +4.56 | -4.75 |
-| Brown | Treble +6 | 0.5 | +0.31 | 0.00 |
-| Brown | Treble +12 | 0.5 | +1.18 | 0.00 |
-| Brown | Bass +6 | 1.0 | +0.11 | -4.14 |
-| Brown | Bass +12 | 1.0 | +0.21 | -9.10 |
-| Brown | Treble +6 | 1.0 | -0.01 | -0.32 |
-| Brown | Treble +12 | 1.0 | -0.02 | -1.20 |
-| White | Bass +6 | 0.5 | +0.11 | 0.00 |
-| White | Bass +12 | 0.5 | +0.44 | 0.00 |
-| White | Treble +6 | 0.5 | +5.34 | 0.00 |
-| White | Treble +12 | 0.5 | +10.02 | -0.87 |
-| White | Bass +6 | 1.0 | +0.11 | 0.00 |
-| White | Bass +12 | 1.0 | +0.44 | 0.00 |
-| White | Treble +6 | 1.0 | +4.07 | -1.24 |
-| White | Treble +12 | 1.0 | +4.00 | -6.89 |
-
-The EQ-step test renders flat, boosted, and both transition directions from
-the same buffer seed and compares the same post-change slice. It covers
-brown bass and white treble at +12 dB, volumes 0.5 and 1, and three seeds.
-The greatest destination peak excess across 24 changes was +1.99 dB on the
-reviewed build (`632017b`) and 0.00 dB on the follow-up. The test allows
-+0.5 dB relative to the louder settled peak.
-
-The matched transport probes measured the product of the listening and
-envelope gains. Both builds reached zero at source start in p2, including
-during a volume nudge. The p3 runs exercised the same dip and anchored rise
-with 0, 60, 150 and 400 ms injected preparation stalls. P7 covered a volume
-nudge during fade-in and the stored-volume fallbacks. Two p2 preparation
-measurements from buffer allocation to source start were 6.2 and 14.3 ms
-before, and 16.7 and 19.0 ms after. A separate 36-render offline run measured
-8.4 ms median for Play before and 16.0 ms after. These are local Chromium
-timings. Physical-device playback and battery cost remain unmeasured.
+These seeded Chromium renders exercise the controller and shaper. The
+spectral model estimates peaks, so other buffers, browser engines and
+automation sequences can yield different results. A natural flat peak can
+exceed 1.0, in which case the effective trim ceiling preserves that reference
+as a small EQ change approaches flat. Physical-device playback and battery
+cost remain unmeasured.
 
 ## Capture useful evidence next time
 

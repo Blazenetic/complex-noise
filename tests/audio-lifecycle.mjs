@@ -90,7 +90,10 @@ class FakeContext extends EventTarget {
   createBiquadFilter() {
     return Object.assign(this.createGraphNode('createBiquadFilter'), {
       frequency: {}, gain: this.createParam(), Q: {},
-      getFrequencyResponse(frequencies, magnitude) { magnitude.fill(10 ** (this.gain.value / 20)); },
+      getFrequencyResponse(frequencies, magnitude, phase) {
+        magnitude.fill(10 ** (this.gain.value / 20));
+        phase.fill(0);
+      },
     });
   }
   createAnalyser() { return this.createGraphNode('createAnalyser'); }
@@ -322,7 +325,7 @@ test('live volume clamps finite input and defaults for unusable input', async ()
     ]) {
       audio.setVolume(input);
       assert.equal(audio.getCurrentVolume(), expected, `volume for ${String(input)}`);
-      assert.equal(instance.gainNodes[0].gain.events.at(-1)[1], expected, 'the gain must follow the clamped volume');
+      assert.equal(instance.gainNodes[0].gain.events.at(-1)[1] * 2, expected, 'the gain must follow the clamped volume');
     }
   } finally {
     audio.stop(false);
@@ -345,7 +348,7 @@ for (const withHold of [true, false]) {
     audio.setVolume(0.24);
     assert.equal(transport.events.length, startEvents);
     assert.deepEqual(volume.events.slice(-2), [
-      ['target', 0.23, instance.currentTime, 0.02], ['target', 0.24, instance.currentTime, 0.02],
+      ['target', 0.115, instance.currentTime, 0.02], ['target', 0.12, instance.currentTime, 0.02],
     ]);
 
     // The fake getter deliberately still reads zero. The model yields 0.25.
@@ -380,7 +383,7 @@ test('live EQ targets smooth the filters and boost trim without touching the env
   assert.deepEqual(low.events.at(-1), ['target', 12, 2, 0.04]);
   const boosted = volume.events.at(-1);
   assert.equal(boosted[0], 'target');
-  assert.ok(boosted[1] > 0 && boosted[1] < 0.5);
+  assert.ok(boosted[1] > 0 && boosted[1] < 0.25);
   assert.deepEqual(boosted.slice(2), [2, 0.008]);
   instance.fixedTime = 3;
   audio.setStillEqMid(-3);
@@ -389,7 +392,9 @@ test('live EQ targets smooth the filters and boost trim without touching the env
   assert.deepEqual(mid.events.at(-1), ['target', -3, 3, 0.04]);
   assert.deepEqual(high.events.at(-1), ['target', -6, 3, 0.04]);
   assert.deepEqual(low.events.slice(-2), [['target', 12, 2, 0.04], ['target', 0, 3, 0.04]]);
-  assert.deepEqual(volume.events.at(-1), ['target', 0.5, 3, 0.12]);
+  audio.setStillEqMid(0);
+  audio.setStillEqHigh(0);
+  assert.deepEqual(volume.events.at(-1), ['target', 0.25, 3, 0.12]);
   assert.equal(transport.events.length, startEvents);
   audio.stop(false);
 });
@@ -398,7 +403,7 @@ test('headroom follows the audible buffer through volume changes and failed repl
   const audio = await freshAudio();
   audio.setType('brown');
   audio.setVolume(1);
-  audio.setStillEqLow(3);
+  audio.setStillEqLow(1);
   audio.setStillEqMid(0);
   audio.setStillEqHigh(0);
   const random = Math.random;
@@ -411,9 +416,9 @@ test('headroom follows the audible buffer through volume changes and failed repl
   }
   const gain = instance.gainNodes[0].gain;
   const brown = gain.events.at(-1)[1];
-  assert.ok(brown > 0 && brown < 1);
+  assert.ok(brown > 0 && brown < 0.5);
   audio.setVolume(0.5);
-  assert.equal(gain.events.at(-1)[1], 0.5);
+  assert.equal(gain.events.at(-1)[1], 0.25);
   audio.setType('white');
   audio.setVolume(1);
   assert.equal(gain.events.at(-1)[1], brown, 'pending selection must use brown headroom');
@@ -424,7 +429,7 @@ test('headroom follows the audible buffer through volume changes and failed repl
   instance.fail = null;
   audio.setType('white');
   await until(() => instance.sources.length === 3);
-  assert.equal(gain.events.at(-1)[1], 1, 'white has room for +3 dB at full volume');
+  assert.equal(gain.events.at(-1)[1], 0.5, 'white has room for +1 dB at full volume');
   audio.stop(false);
 });
 
@@ -436,7 +441,7 @@ test('colour replacement anchors a full fade after slow buffer generation and a 
   audio.setType('white');
   const dipEvents = transport.events.length;
   audio.setVolume(0.23);
-  assert.equal(volume.events.at(-1)[1], 0.23);
+  assert.equal(volume.events.at(-1)[1], 0.115);
   assert.equal(transport.events.length, dipEvents);
   instance.fixedTime = 2.2;
   instance.onBuffer = () => { instance.fixedTime += 0.4; };

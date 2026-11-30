@@ -1,7 +1,11 @@
+import { resolve } from 'node:path';
 import { chromium } from '../../../../node_modules/playwright/index.mjs';
 import { startServer } from '../../../../tests/server.mjs';
 export async function run(fn, { init, viewport } = {}) {
-  const server = await startServer(decodeURIComponent(new URL('../../../../', import.meta.url).pathname).replace(/\/$/, ''));
+  const root = process.env.AUDIO_PROBE_ROOT
+    ? resolve(process.env.AUDIO_PROBE_ROOT)
+    : decodeURIComponent(new URL('../../../../', import.meta.url).pathname).replace(/\/$/, '');
+  const server = await startServer(root);
   const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const context = await browser.newContext({ viewport: viewport || { width: 390, height: 844 } });
   const page = await context.newPage();

@@ -1,6 +1,8 @@
 # Still Field phase 4 — post-merge review of phases 1–3, and what is left
 
-Status: review complete; fixes landed; raster-release profiling complete; inverse HUD guard complete
+Historical handover. At the last update, the review, fixes, raster-release
+profiling and inverse HUD guard were complete.
+
 Base (original): `main` at `65ef1d0` (the merge of [PR #36](https://github.com/Blazenetic/complex-noise/pull/36))
 Current head: `main` at `e0246a9` (includes agent operating layer and all later work listed below)
 Reviewed: [PR #34](https://github.com/Blazenetic/complex-noise/pull/34),

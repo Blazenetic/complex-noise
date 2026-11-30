@@ -6,6 +6,25 @@ before your first edit, then use
 session workflow, task router, validation ladder and handover template. A
 project skill is available at `.agents/skills/complex-noise/`.
 
+## Where to look before editing
+
+The [full list of pitfalls](#things-that-will-bite-you) explains the regressions
+behind these rules. Start with the entries for the area you are changing.
+
+- **Audio transport:** user gesture, fade cleanup, pending colour switches and
+  wake-lock acquisition.
+- **Timer and storage:** absolute deadlines, parsed values, blocked storage,
+  and defaults in `js/constants.js`.
+- **Noise generation:** periodic buffers and the main-thread cost of generating
+  a replacement during a colour switch.
+- **Field simulation:** hidden-page shutdown, elapsed-time integration, glow
+  limits, population limits, and grid and link-buffer capacity.
+- **Info layer:** separate canvases, callout timing, eligibility, keep-outs and
+  side persistence, edge slots, and graph telemetry within the link pass.
+- **Source listing:** release the raster when hidden, use named value slots,
+  and keep the accessible Field Lab control.
+- **Browser tests:** force Play clicks and use the timing rules in [Test it](#test-it).
+
 ## What this is
 
 A zero-dependency, client-side procedural noise generator (brown / pink / white /
@@ -127,7 +146,12 @@ js/
   ui-chrome.js      immersion hide/show of the main controls
   hud.js            the stats panel's strings — pure, and owns no DOM
   app.js            DOM wiring — the only module that touches the app's DOM
-tests/run.mjs       browser smoke tests
+tests/run.mjs       browser smoke tests and worker pool
+tests/server.mjs    local server for browser tests and scripts
+tests/audio-lifecycle.mjs  audio lifecycle tests with a fake Web Audio context
+tests/profile-still-field.mjs  Still Field performance harness
+scripts/            screenshot capture and other maintenance scripts
+.agents/            project skills
 docs/               product requirements and historical context
 ```
 
@@ -192,7 +216,7 @@ loop.js          one frame, and the loop control around it
 stats.js         the public statistics snapshot
 ```
 
-Three rules hold it together. [docs/still-field-architecture.md](docs/still-field-architecture.md)
+Four rules hold it together. [docs/still-field-architecture.md](docs/still-field-architecture.md)
 has the reasoning and the worked examples; these are the rules themselves:
 
 - **Shared state lives on an exported object with exactly one writer.** An
@@ -299,18 +323,7 @@ that watches a field of nodes and infers the answer.
   respawns a node the instant its life reaches 1, so `life` is never out of
   range by the time `draw()` runs.
 
-New localStorage keys:
-- `complexNoise_stillFieldNerd`
-- `complexNoise_stillFieldTexture`
-- `complexNoise_stillFieldDensity`
-- `complexNoise_stillFieldReach`
-- `complexNoise_stillFieldTrail`
-- `complexNoise_stillFieldDepth`
-- `complexNoise_stillFieldDwell`
-- `complexNoise_stillFieldFps`
-- `complexNoise_stillFieldCode`
-- `complexNoise_stillFieldCallouts`
-- `complexNoise_stillFieldEdges`
+`STORAGE_KEYS` in [js/constants.js](js/constants.js) defines the persisted keys.
 
 ## Common tasks
 

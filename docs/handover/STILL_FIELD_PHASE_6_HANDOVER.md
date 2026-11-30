@@ -1,6 +1,7 @@
 # Still Field phase 6 — give the source listing a checked vocabulary
 
-Status: implementation and local validation complete; draft PR pending
+Historical handover. At preparation, implementation and local validation were
+complete and a draft PR was pending.
 
 Base: `origin/main` at `509fe6e`
 
@@ -8,8 +9,8 @@ Prepared: 29 July 2026
 
 Read [`AGENTS.md`](../../AGENTS.md) and
 [`still-field-architecture.md`](../still-field-architecture.md) before editing
-code. This brief supersedes the phase-five handover as the active starting
-point; phases four and five remain the review and HUD-contract records.
+code. This brief superseded the phase-five handover at the time. Phases four
+and five remain the review and HUD-contract records.
 
 ---
 

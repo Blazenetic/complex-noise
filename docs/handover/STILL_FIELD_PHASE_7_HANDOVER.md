@@ -1,6 +1,7 @@
 # Still Field phase 7 — make the edge-label table bound explicit
 
-Status: implementation and local validation complete; draft PR open
+Historical handover. At preparation, implementation and local validation were
+complete and a draft PR was open.
 
 Prepared: 29 July 2026
 

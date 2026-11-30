@@ -34,9 +34,10 @@ gain fades back to the current volume.
 The engine publishes the context and analyser only after the complete graph is
 connected and the state listener is registered. Setup failure disconnects
 partial nodes and closes the context. A rejected resume keeps the complete
-graph available for the next play. Starting again after closure builds a fresh
-graph. If initial source or fade setup fails, the engine disposes the source
-and offers a retry.
+graph available for the next play. Retrying a closed graph during an active
+session keeps the original sleep deadline. If that deadline passes while the
+replacement starts, playback stays stopped. If initial source or fade setup
+fails, the engine disposes the source and offers a retry.
 
 Sleep timer inputs are rounded to the nearest half-hour within 0–10 hours.
 Missing or non-finite values use the off setting. The engine keeps the absolute

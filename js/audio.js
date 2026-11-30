@@ -374,7 +374,10 @@ export async function play() {
       await resumeExistingSource();
       return;
     }
+    // Rebuilding the graph is still part of the same sleep session.
+    const deadline = timerEndsAt;
     stop(false, 'Audio interrupted · press play to retry');
+    timerEndsAt = deadline;
   }
   const request = ++playRequest;
   // A pause started less than FADE_TIME ago has a teardown queued that would
@@ -389,10 +392,11 @@ export async function play() {
     throw err;
   }
 
-  if (request !== playRequest) return;
+  if (request !== playRequest || finishExpiredStart()) return;
 
   try {
     startSource();
+    if (finishExpiredStart()) return;
     const now = audioCtx.currentTime;
     gainNode.gain.cancelScheduledValues(now);
     gainNode.gain.setValueAtTime(gainNode.gain.value, now);
@@ -410,7 +414,17 @@ export async function play() {
   setStatus(playingStatus());
 
   requestWakeLock();
-  scheduleTimer(); // may replace the status with the timer confirmation
+  scheduleTimer(timerEndsAt); // may replace the status with the timer confirmation
+}
+
+function finishExpiredStart() {
+  if (!timerEndsAt || Date.now() < timerEndsAt) return false;
+  disposeSource(sourceNode);
+  sourceNode = null;
+  sourceType = null;
+  clearTimer();
+  setStatus('Sleep timer ended');
+  return true;
 }
 
 /**
@@ -422,7 +436,10 @@ export function stop(fade = true, endStatus = 'Paused') {
   // stop() can arrive before the first resume promise resolves, while
   // isPlaying is still false. Invalidate that start before checking state.
   playRequest++;
-  if (!audioCtx || !isPlaying) return;
+  if (!audioCtx || !isPlaying) {
+    clearTimer();
+    return;
+  }
 
   cancelPendingTypeSwitch();
   cancelPendingFadeOut();
@@ -583,7 +600,10 @@ export function setTimerHours(hours) {
   timerHours = normaliseTimerHours(hours);
   writeThrottled(STORAGE_KEYS.timer, timerHours);
   if (isPlaying) scheduleTimer();
-  else emit();
+  else {
+    clearTimer();
+    emit();
+  }
 }
 
 /**
@@ -599,11 +619,12 @@ export function setTimerHours(hours) {
  */
 let timerEndsAt = 0;
 
-function scheduleTimer() {
+function scheduleTimer(deadline = 0) {
   clearTimer();
   if (timerHours > 0) {
-    timerEndsAt = Date.now() + timerHours * 3600 * 1000;
-    armTimer(timerHours * 3600 * 1000);
+    const now = Date.now();
+    timerEndsAt = deadline || now + timerHours * 3600 * 1000;
+    armTimer(timerEndsAt - now);
   }
   setStatus(playingStatus());
 }

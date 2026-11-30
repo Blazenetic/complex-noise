@@ -196,6 +196,53 @@ test('explicit play rebuilds a closed context and disposes its old source', asyn
   audio.stop(false);
 });
 
+test('a closed-context retry preserves the original sleep deadline', async () => {
+  const audio = await freshAudio();
+  audio.setTimerHours(1);
+  const now = Date.now;
+  let time = now();
+  Date.now = () => time;
+  try {
+    await audio.play();
+    const old = instance;
+    await old.close();
+    time += 30 * 60 * 1000;
+    await audio.play();
+    assert.notEqual(instance, old);
+    assert.equal(audio.getIsPlaying(), true);
+    assert.equal(audio.getTimerRemainingMs(), 30 * 60 * 1000);
+  } finally {
+    Date.now = now;
+    audio.stop(false);
+  }
+});
+
+test('an expired deadline prevents a deferred closed-context retry from starting', async () => {
+  const audio = await freshAudio();
+  audio.setTimerHours(1);
+  const now = Date.now;
+  let time = now();
+  Date.now = () => time;
+  try {
+    await audio.play();
+    const old = instance;
+    await old.close();
+    deferResume = true;
+    const pending = audio.play();
+    assert.notEqual(instance, old);
+    time += 60 * 60 * 1000;
+    instance.finishResume();
+    await pending;
+    assert.equal(audio.getIsPlaying(), false);
+    assert.equal(audio.getState().status, 'Sleep timer ended');
+    assert.equal(instance.sources.length, 0);
+    assert.equal(audio.getTimerRemainingMs(), 0);
+  } finally {
+    Date.now = now;
+    audio.stop(false);
+  }
+});
+
 test('stop cancels an unresolved first play without creating a source', async () => {
   const audio = await freshAudio();
   deferResume = true;

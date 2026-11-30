@@ -9,6 +9,30 @@
    from the --still-field-* tokens once per theme change, so restyling the
    visualisation is a CSS edit, not a JavaScript one.
    ============================================================ */
+:root {
+  --font-size-caption: 0.6875rem;
+  --font-size-kicker: 0.7rem;
+  --font-size-metadata: 0.72rem;
+  --font-size-readout: 0.75rem;
+  --font-size-detail: 0.76rem;
+  --font-size-summary: 0.78rem;
+  --font-size-compact: 0.8rem;
+  --font-size-control: 0.82rem;
+  --font-size-label: 0.85rem;
+  --font-size-status: 0.88rem;
+  --font-size-tagline: 0.9rem;
+  --font-size-choice: 0.95rem;
+  --font-size-title: 1.65rem;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --focus-inset: -4px;
+  --focus-night: #888;
+  --card-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  --type-card-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  --theme-segment-blur: none;
+}
+
 :root,
 [data-still-theme="dark"] {
   --bg: #0C0C11;
@@ -113,45 +137,25 @@
    switches and text float over the Still Field. No card backgrounds,
    no borders, no edges. Text and controls keep full contrast.
    ------------------------------------------------------------ */
-[data-still-theme="dark"][data-glass="ultra"] {
+[data-glass="ultra"] {
   --surface: transparent;
-  --surface-elevated: rgba(28, 28, 38, 0.22);
   --border: transparent;
   --glass-blur: none;
+  --card-shadow: none;
+  --type-card-shadow: none;
+  --theme-segment-blur: blur(8px);
+  --nerd-hud-bg: transparent;
+  --nerd-hud-scroll-fade: none;
+}
+
+[data-still-theme="dark"][data-glass="ultra"] {
+  --surface-elevated: rgba(28, 28, 38, 0.22);
+  --theme-segment-border: rgba(255, 255, 255, 0.12);
 }
 
 [data-still-theme="bone"][data-glass="ultra"] {
-  --surface: transparent;
   --surface-elevated: rgba(232, 224, 212, 0.30);
-  --border: transparent;
-  --glass-blur: none;
-}
-
-/* Force cards and panels to vanish in ultra — only content remains. */
-[data-glass="ultra"] .player-card,
-[data-glass="ultra"] .control-group,
-[data-glass="ultra"] .types,
-[data-glass="ultra"] .still-field-controls,
-[data-glass="ultra"] .still-panel,
-[data-glass="ultra"] .status-card {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-/* Keep a minimal elevated surface only for the theme segment so it remains
-   tappable and readable. */
-[data-glass="ultra"] .theme-segment {
-  background: var(--surface-elevated);
-  border-color: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-[data-still-theme="bone"][data-glass="ultra"] .theme-segment {
-  border-color: rgba(0, 0, 0, 0.08);
+  --theme-segment-border: rgba(0, 0, 0, 0.08);
 }
 
 * {
@@ -267,7 +271,7 @@ body {
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
   font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
+  font-size: var(--font-size-readout);
   line-height: 1.35;
   letter-spacing: 0.01em;
   transition: opacity 0.4s ease, box-shadow 0.25s ease;
@@ -281,6 +285,10 @@ body {
 /* Scroll affordance. The body can outrun a laptop screen, and a panel that
    simply stops at a hard edge reads as a rendering bug rather than as "there is
    more below". The gradient sits over the panel's own bottom padding. */
+.nerd-hud::after {
+  display: var(--nerd-hud-scroll-fade, inline);
+}
+
 .nerd-hud:not(.nerd-hud--folded)::after {
   content: "";
   position: absolute;
@@ -317,7 +325,7 @@ body {
   padding-top: 7px;
   border-top: 1px solid var(--border);
   color: var(--purple-bright);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -352,14 +360,14 @@ body {
 .nerd-hud-head strong {
   display: block;
   color: var(--text-primary);
-  font-size: 0.76rem;
+  font-size: var(--font-size-detail);
   letter-spacing: 0.04em;
 }
 
 .nerd-hud-kicker {
   display: block;
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-weight: 700;
   letter-spacing: 0.15em;
   text-transform: uppercase;
@@ -371,7 +379,7 @@ body {
   gap: 5px;
   color: var(--text-muted);
   text-transform: uppercase;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   letter-spacing: 0.1em;
 }
 
@@ -489,7 +497,7 @@ body {
   gap: 7px;
   color: var(--text-muted);
   text-transform: uppercase;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
 }
 
 .nerd-spectrum i {
@@ -530,7 +538,7 @@ body {
 .nerd-trace figcaption {
   margin-top: 4px;
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -548,7 +556,7 @@ body {
 .nerd-formulas span,
 .nerd-code span {
   color: var(--purple-bright);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -557,24 +565,24 @@ body {
 .nerd-formulas code,
 .nerd-code code {
   color: var(--text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
 }
 
 .nerd-formulas code {
-  font-size: 0.75rem;
+  font-size: var(--font-size-readout);
 }
 
 .nerd-formulas :is(sub, sup) {
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
 }
 
 /* The live evaluation under each formula — the numbers currently going through
    it. Muted relative to the symbolic line so the equation still leads. */
 .nerd-formulas em {
   color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-style: normal;
   font-variant-numeric: tabular-nums;
   overflow: hidden;
@@ -614,8 +622,8 @@ body {
 
 .nerd-stage-head span {
   color: var(--purple-bright);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: none;
@@ -623,7 +631,7 @@ body {
 
 .nerd-stage-head em {
   color: var(--text-secondary);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-style: normal;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -654,8 +662,8 @@ body {
 
 .nerd-stage b {
   color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   overflow: hidden;
@@ -675,7 +683,7 @@ body {
 
 .nerd-stage-total span {
   color: var(--purple-bright);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -683,23 +691,10 @@ body {
 
 .nerd-stage-total b {
   color: var(--text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-}
-
-@media (max-width: 520px) {
-  .nerd-hud {
-    /* Keep the phone layout in place when the HUD is hidden for immersion. */
-    order: -1;
-    position: relative;
-    top: auto;
-    left: auto;
-    width: 100%;
-    max-width: 420px;
-    flex-shrink: 0;
-  }
 }
 
 html:is([data-ui-chrome="hidden"], [data-ui-chrome="night"]) .nerd-hud,
@@ -720,7 +715,7 @@ html:is([data-ui-chrome="hidden"], [data-ui-chrome="night"]) .nerd-hud,
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-elevated) 70%, transparent);
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   font-weight: 550;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -751,68 +746,6 @@ html:is([data-ui-chrome="hidden"], [data-ui-chrome="night"]) .nerd-hud,
   pointer-events: none;
 }
 
-/* On a phone the readout shares scarce space with the main controls. Keep the
-   live view compact; Math and Code remain available on demand. */
-@media (max-width: 480px) {
-  .nerd-hud {
-    width: min(260px, calc(100vw - 20px));
-    padding: 8px;
-  }
-
-  .nerd-hud--folded {
-    width: auto;
-    min-width: 132px;
-  }
-
-  .nerd-hud-grid {
-    grid-template-columns: 70px minmax(0, 1fr);
-    gap: 1px 7px;
-  }
-
-  .nerd-hud-tabs {
-    margin: 6px 0;
-  }
-
-  .nerd-spectrum {
-    margin-top: 6px;
-    padding-top: 6px;
-  }
-}
-
-/* Ultra glass drops every card surface, so the readout follows suit. */
-[data-glass="ultra"] .nerd-hud {
-  background: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-color: transparent;
-}
-
-/* No surface to fade into, so the scroll gradient would just be a dark band. */
-[data-glass="ultra"] .nerd-hud::after {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nerd-hud-health i {
-    box-shadow: none;
-  }
-
-  .nerd-spectrum b,
-  .nerd-stage-bar i {
-    transition: none;
-  }
-
-  .nerd-hud-fold svg {
-    transition: none;
-  }
-
-  .nerd-stage,
-  .lab-chip,
-  .lab-chip svg {
-    transition: none;
-  }
-}
-
 header {
   text-align: center;
   width: 100%;
@@ -823,7 +756,7 @@ header {
 }
 
 .logo {
-  font-size: 1.65rem;
+  font-size: var(--font-size-title);
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -831,14 +764,14 @@ header {
 
 .byline {
   margin-top: 3px;
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   color: var(--text-secondary);
   letter-spacing: 0.02em;
 }
 
 .tagline {
   margin-top: 8px;
-  font-size: 0.9rem;
+  font-size: var(--font-size-tagline);
   color: var(--text-muted);
 }
 
@@ -893,7 +826,7 @@ main {
   background: var(--surface-elevated);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
   cursor: pointer;
 }
 
@@ -912,7 +845,7 @@ main {
 
 .timer-countdown p,
 .timer-option {
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   color: var(--text-secondary);
 }
 
@@ -966,7 +899,7 @@ main {
 .safety-note {
   padding: 14px 16px;
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   line-height: 1.5;
 }
 
@@ -1044,11 +977,11 @@ main {
   border: 1px solid var(--border);
   padding: 10px 18px;
   text-align: center;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  box-shadow: var(--card-shadow);
 }
 
 .status {
-  font-size: 0.88rem;
+  font-size: var(--font-size-status);
   color: var(--text-muted);
   min-height: 1.2em;
   line-height: 1.3;
@@ -1066,7 +999,7 @@ main {
   gap: 4px;
   width: 100%;
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  box-shadow: var(--type-card-shadow);
 }
 
 .type-btn {
@@ -1075,7 +1008,7 @@ main {
   border-radius: 12px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.95rem;
+  font-size: var(--font-size-choice);
   font-weight: 550;
   cursor: pointer;
   transition: all 0.2s;
@@ -1107,12 +1040,12 @@ main {
   border-radius: var(--radius);
   padding: 14px 16px;
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  box-shadow: var(--card-shadow);
 }
 
 .control-group label {
   display: block;
-  font-size: 0.78rem;
+  font-size: var(--font-size-summary);
   color: var(--text-muted);
   margin-bottom: 9px;
   text-transform: uppercase;
@@ -1133,7 +1066,7 @@ main {
 }
 
 .timer-value {
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   font-weight: 550;
   color: var(--text-secondary);
   letter-spacing: 0.02em;
@@ -1201,7 +1134,7 @@ input[type="range"]:disabled {
   border-radius: var(--radius);
   padding: 14px 16px 16px;
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  box-shadow: var(--card-shadow);
   display: flex;
   flex-direction: column;
   gap: 13px;
@@ -1209,7 +1142,7 @@ input[type="range"]:disabled {
 
 /* Integrated card title — calm uppercase label that belongs to the card */
 .card-title {
-  font-size: 0.7rem;
+  font-size: var(--font-size-kicker);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1234,7 +1167,7 @@ input[type="range"]:disabled {
 }
 
 .still-field-controls .still-toggle-row span {
-  font-size: 0.85rem;
+  font-size: var(--font-size-label);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -1260,11 +1193,11 @@ input[type="range"]:disabled {
 
 .still-field-controls .still-toggle-row.is-secondary span {
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
 }
 
 .still-field-row label {
-  font-size: 0.76rem;
+  font-size: var(--font-size-detail);
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1275,7 +1208,9 @@ input[type="range"]:disabled {
 .theme-segment {
   display: inline-flex;
   background: var(--surface-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--theme-segment-border, var(--border));
+  backdrop-filter: var(--theme-segment-blur);
+  -webkit-backdrop-filter: var(--theme-segment-blur);
   border-radius: 999px;
   padding: 3px;
   gap: 2px;
@@ -1290,7 +1225,7 @@ input[type="range"]:disabled {
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
   font-weight: 550;
   cursor: pointer;
   transition: background 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
@@ -1317,7 +1252,7 @@ input[type="range"]:disabled {
   border: 1px solid var(--border);
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  font-size: 0.85rem;
+  font-size: var(--font-size-label);
   font-weight: 550;
   letter-spacing: 0.01em;
   cursor: pointer;
@@ -1355,7 +1290,7 @@ input[type="range"]:disabled {
 
 .still-panel > summary {
   padding: 14px 16px;
-  font-size: 0.78rem;
+  font-size: var(--font-size-summary);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1383,7 +1318,7 @@ input[type="range"]:disabled {
 
 .still-panel > summary::after {
   content: "▾";
-  font-size: 0.75rem;
+  font-size: var(--font-size-readout);
   opacity: 0.6;
   transition: transform 0.2s;
   text-transform: none;
@@ -1409,7 +1344,7 @@ input[type="range"]:disabled {
 }
 
 .still-eq-row label {
-  font-size: 0.76rem;
+  font-size: var(--font-size-detail);
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1429,7 +1364,7 @@ input[type="range"]:disabled {
 
 .lab-value {
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: var(--font-size-metadata);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -1443,7 +1378,7 @@ input[type="range"]:disabled {
 }
 
 .still-lab .still-toggle-row span {
-  font-size: 0.85rem;
+  font-size: var(--font-size-label);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -1455,7 +1390,7 @@ input[type="range"]:disabled {
 
 .still-lab .still-toggle-row.is-secondary span {
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
 }
 
 /* Frame-rate segmented control. Mirrors the theme segment so the two read as
@@ -1479,7 +1414,7 @@ input[type="range"]:disabled {
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -1515,7 +1450,7 @@ input[type="range"]:disabled {
 
 .lab-overlays .lab-label-row span:first-child {
   color: var(--text-secondary);
-  font-size: 0.85rem;
+  font-size: var(--font-size-label);
   font-weight: 500;
 }
 
@@ -1537,7 +1472,7 @@ input[type="range"]:disabled {
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-elevated) 60%, transparent);
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   font-weight: 550;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -1592,16 +1527,8 @@ input[type="range"]:disabled {
 .lab-hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-caption);
   line-height: 1.4;
-}
-
-/* The listing needs 1000 px to be drawn at all, so below that the hint is
-   describing something the reader cannot see. Matches CODE_MIN_VIEWPORT. */
-@media (max-width: 999px) {
-  .lab-hint {
-    display: none;
-  }
 }
 
 .still-lab input[type="range"]:disabled,
@@ -1675,7 +1602,7 @@ input[type="range"]:disabled {
 
 footer {
   text-align: center;
-  font-size: 0.72rem;
+  font-size: var(--font-size-metadata);
   color: var(--text-muted);
   width: 100%;
   max-width: 420px;
@@ -1708,14 +1635,6 @@ footer a:focus-visible {
 footer .sep {
   opacity: 0.45;
   margin: 0 5px;
-}
-
-/* Small phone safety */
-@media (max-height: 700px) {
-  main { gap: 14px; }
-  #playBtn { width: 88px; height: 88px; }
-  .tagline { display: none; }
-  body { gap: 16px; }
 }
 
 /* ------------------------------------------------------------
@@ -1815,7 +1734,7 @@ html[data-ui-chrome="hidden"] .minimised-chrome {
 }
 
 .minimised-status {
-  font-size: 0.78rem;
+  font-size: var(--font-size-summary);
   color: var(--text-muted);
   line-height: 1.25;
   white-space: nowrap;
@@ -1840,7 +1759,7 @@ html[data-ui-chrome="hidden"] .minimised-chrome {
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: var(--font-size-control);
   font-weight: 550;
   letter-spacing: 0.01em;
   transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
@@ -1915,12 +1834,6 @@ html[data-ui-chrome="hidden"] footer {
   transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
-@media (max-width: 520px) {
-  html[data-ui-chrome="hidden"] :is(header, main, footer) {
-    transition: none;
-  }
-}
-
 html[data-ui-chrome="visible"] header,
 html[data-ui-chrome="visible"] main,
 html[data-ui-chrome="visible"] footer {
@@ -1932,46 +1845,13 @@ html[data-ui-chrome="visible"] footer {
 
 /* Keep keyboard focus visible on glass and on the solid control surfaces. */
 :is(button, a, summary, input):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 /* The panel clips its summary's outer edge. */
 .still-panel > summary:focus-visible {
-  outline-offset: -4px;
-}
-
-/* Reduced motion — the Still Field slows itself down and drops its glow in
-   still-field.js; this covers the CSS-driven motion. The play button keeps its
-   colour and focus ring, it just stops breathing. */
-@media (prefers-reduced-motion: reduce) {
-  #playBtn,
-  #playBtn.playing {
-    animation: none;
-    transform: none;
-  }
-
-  #stillField {
-    transition: none;
-  }
-
-  html[data-ui-chrome="hidden"] header,
-  html[data-ui-chrome="hidden"] main,
-  html[data-ui-chrome="hidden"] footer,
-  html[data-ui-chrome="visible"] header,
-  html[data-ui-chrome="visible"] main,
-  html[data-ui-chrome="visible"] footer,
-  html[data-ui-chrome="hidden"] .minimised-chrome,
-  html[data-ui-chrome="hidden"] .ui-chrome-toggle {
-    transition: none;
-    animation: none;
-  }
-
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
-  }
+  outline-offset: var(--focus-inset);
 }
 
 #offlineUpdate {
@@ -2002,33 +1882,6 @@ html[data-ui-chrome="visible"] footer {
   pointer-events: none;
 }
 
-@media (521px <= width <= 734px) {
-  html[data-ui-chrome="visible"] #offlineUpdate {
-    /* Keep a row above the title, to the right of the floating Stats panel. */
-    position: static;
-    order: -1;
-    align-self: flex-end;
-    max-width: calc(100% - 330px);
-  }
-}
-
-@media (max-width: 520px) {
-  html[data-ui-chrome="visible"] #offlineUpdate {
-    /* Sit below the mobile Stats card without covering its controls. */
-    position: static;
-    order: -1;
-    max-width: 100%;
-  }
-
-  html[data-ui-chrome="hidden"] #offlineUpdate {
-    inset-block-start: auto;
-    inset-block-end: calc(16px + var(--safe-bottom));
-    inset-inline: 12px auto;
-    max-width: calc(100% - 210px);
-  }
-}
-
-
 .night-toggle {
   min-height: 48px;
   padding-inline: 14px;
@@ -2037,7 +1890,7 @@ html[data-ui-chrome="visible"] footer {
   background: var(--chrome-toggle-bg);
   color: var(--text-primary);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--font-size-compact);
   cursor: pointer;
 }
 
@@ -2080,5 +1933,138 @@ html[data-ui-chrome="night"] .minimised-status {
 }
 
 html[data-ui-chrome="night"] button:focus-visible {
-  outline-color: #888;
+  outline-color: var(--focus-night);
+}
+
+/* Responsive layout and motion preferences. */
+
+/* Keep the listing hint aligned with CODE_MIN_VIEWPORT. */
+@media (max-width: 999px) {
+  .lab-hint {
+    display: none;
+  }
+}
+
+@media (521px <= width <= 734px) {
+  html[data-ui-chrome="visible"] #offlineUpdate {
+    /* Keep a row above the title, to the right of the floating Stats panel. */
+    position: static;
+    order: -1;
+    align-self: flex-end;
+    max-width: calc(100% - 330px);
+  }
+}
+
+/* Keep the phone HUD in document flow, then compact it on narrower screens. */
+@media (max-width: 520px) {
+  .nerd-hud {
+    /* Keep the phone layout in place when the HUD is hidden for immersion. */
+    order: -1;
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 100%;
+    max-width: 420px;
+    flex-shrink: 0;
+  }
+
+  html[data-ui-chrome="hidden"] :is(header, main, footer) {
+    transition: none;
+  }
+
+  html[data-ui-chrome="visible"] #offlineUpdate {
+    /* Sit below the mobile Stats card without covering its controls. */
+    position: static;
+    order: -1;
+    max-width: 100%;
+  }
+
+  html[data-ui-chrome="hidden"] #offlineUpdate {
+    inset-block-start: auto;
+    inset-block-end: calc(16px + var(--safe-bottom));
+    inset-inline: 12px auto;
+    max-width: calc(100% - 210px);
+  }
+}
+
+@media (max-width: 480px) {
+  .nerd-hud {
+    width: min(260px, calc(100vw - 20px));
+    padding: 8px;
+  }
+
+  .nerd-hud--folded {
+    width: auto;
+    min-width: 132px;
+  }
+
+  .nerd-hud-grid {
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 1px 7px;
+  }
+
+  .nerd-hud-tabs {
+    margin: 6px 0;
+  }
+
+  .nerd-spectrum {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+}
+
+/* Compact the controls on short screens. */
+@media (max-height: 700px) {
+  main { gap: 14px; }
+  #playBtn { width: 88px; height: 88px; }
+  .tagline { display: none; }
+  body { gap: 16px; }
+}
+
+/* Keep motion preferences after layout and component rules. */
+@media (prefers-reduced-motion: reduce) {
+  .nerd-hud-health i {
+    box-shadow: none;
+  }
+
+  .nerd-spectrum b,
+  .nerd-stage-bar i {
+    transition: none;
+  }
+
+  .nerd-hud-fold svg {
+    transition: none;
+  }
+
+  .nerd-stage {
+    transition: none;
+  }
+
+  #playBtn,
+  #playBtn.playing {
+    animation: none;
+    transform: none;
+  }
+
+  #stillField {
+    transition: none;
+  }
+
+  html[data-ui-chrome="hidden"] header,
+  html[data-ui-chrome="hidden"] main,
+  html[data-ui-chrome="hidden"] footer,
+  html[data-ui-chrome="visible"] header,
+  html[data-ui-chrome="visible"] main,
+  html[data-ui-chrome="visible"] footer,
+  html[data-ui-chrome="hidden"] .minimised-chrome,
+  html[data-ui-chrome="hidden"] .ui-chrome-toggle {
+    transition: none;
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }

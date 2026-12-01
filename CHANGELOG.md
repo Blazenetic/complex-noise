@@ -7,6 +7,17 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/), with 
 **Documents**  
 [Live demo](https://blazenetic.github.io/complex-noise/) · [Meet the Lab](docs/meet-the-lab.md) · [History](docs/history.md) · [Teachings & Learnings](docs/teachings-and-learnings.md) · [Blame](docs/blame.md) · [Contributing](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) · [Info Layer](docs/info-layer.md) · [All docs](docs/)
 
+## Sample-rate sound matching — 1 December 2026
+
+- Use the existing 48 kHz sound as the reference and reduce colour drift
+  between sample rates. Cap white noise's raw gain at about 0.71 from 96 kHz
+  upward.
+- At 44.1 kHz, measured A-weighted level changes are Brown +0.31 dB,
+  Pink +0.03 dB, White −0.37 dB, Green −0.37 dB, Fan +0.04 dB and
+  Rain −0.21 dB. [Sample-rate evidence](.codex/evidence/2026-12-01/a7/README.md)
+
+---
+
 ## Pages delivery — 1 December 2026
 
 - Publish only the app and the architecture map from green CI. Rendered docs, screenshots and tests are no longer served.

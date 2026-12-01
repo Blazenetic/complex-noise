@@ -9,14 +9,15 @@
  *
  * 1. Add a fill function to `GENERATORS` below. It receives the Float32Array to
  *    populate, its length, and the context sample rate, and should write
- *    samples in roughly the −1…1 range.
+ *    samples in roughly the −1…1 range. Derive frequency-dependent
+ *    coefficients from the sample rate and scale output by `whiteDensityGain`.
  * 2. Add the name to `NOISE_TYPES` in constants.js.
  * 3. Add a `<button class="type-btn" data-type="...">` in index.html.
  *
  * app.js wires the button automatically from `data-type`, so no event code
  * needs to change.
  *
- * ## Three rules a new colour has to obey
+ * ## Four rules a new colour has to obey
  *
  * **Match the perceived loudness of the existing colours.** Switching colour
  * mid-session must not change how loud the room is — people are asleep in front
@@ -43,6 +44,11 @@
  *   mid-cycle at every wrap — +0.7 dB (fan) and +1.0 dB (rain) on the first cut
  *   of those two. Derive its rate from `lfoStep()`.
  *
+ * **Keep the spectrum stable across sample rates.** Derive coefficients from
+ * the context sample rate (fs) in Hz, using the existing 48 kHz sound as the
+ * reference. Use `whiteDensityGain(fs)` to compensate for the change in white
+ * power per Hz, then check A-weighted matching and headroom at each rate.
+ *
  * ## The seam pass
  *
  * A stable IIR filter fed a periodic input settles into a periodic output, but
@@ -66,13 +72,13 @@
 
 import { BUFFER_DURATION, DEFAULTS } from './constants.js';
 
-const REFERENCE_RATE = 44100;
+const REFERENCE_RATE = 48000;
 const SEAM_WARMUP = 16384;
 let seamScratch = new Float32Array(SEAM_WARMUP);
 
 /**
  * Re-filter about nineteen time constants of pink's slowest pole (0.99886
- * at 44.1 kHz). Keep the warmup in seconds as the poles move with sample rate.
+ * at 48 kHz). Keep the warmup in seconds as the poles move with sample rate.
  * Reuse the scratch across synchronous generations and grow only as needed.
  */
 function fillSeamHead(length, sampleRate) {
@@ -88,7 +94,15 @@ function fillSeamHead(length, sampleRate) {
  */
 function lowpassPole(pole, feed, sampleRate) {
   const decay = pole ** (REFERENCE_RATE / sampleRate);
-  return [decay, feed * (1 - decay) / (1 - pole)];
+  return [decay, feed * ((1 - decay) / (1 - pole))];
+}
+
+// Keep the reference recurrence's division and rounding, including when
+// the coefficients are adjusted for a different clock.
+function brownCoeffs(sampleRate) {
+  if (sampleRate === REFERENCE_RATE) return [1, 0.02];
+  const [pole, feed] = lowpassPole(1 / 1.02, 0.02 / 1.02, sampleRate);
+  return [pole * 1.02, feed * 1.02];
 }
 
 function whiteDensityGain(sampleRate) {
@@ -163,6 +177,29 @@ const GREEN_GAIN = 1.28;
 const FAN_GAIN = 1.08;
 const RAIN_GAIN = 0.72;
 
+// Keep the 48 kHz rounding path separate from the multiply-only recurrence.
+// A per-sample choice slowed the 96 kHz fill. Both paths use the same seam pass.
+function fillReferenceBrown(data, length) {
+  const warm = fillSeamHead(length, REFERENCE_RATE);
+  let lastOut = 0;
+  let peak = 0;
+  let squares = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const end = pass === 0 ? length : warm;
+    for (let i = 0; i < end; i++) {
+      const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      const sample = Math.fround(lastOut * 3.5);
+      data[i] = sample;
+      if (pass !== 0 || i >= warm) {
+        peak = Math.max(peak, Math.abs(sample));
+        squares += sample * sample;
+      }
+    }
+  }
+  return { peak, rms: Math.sqrt(squares / length) };
+}
+
 /**
  * Sample generators keyed by noise colour.
  *
@@ -173,9 +210,9 @@ const RAIN_GAIN = 0.72;
 export const GENERATORS = {
   /** Flat spectrum — equal energy per hertz. Stateless, so already periodic. */
   white(data, length, sampleRate = REFERENCE_RATE) {
-    // Preserve in-band density while leaving headroom even beyond 96 kHz.
-    // A 0.45 dB trim keeps white inside the existing colour-match window.
-    const gain = Math.min(0.475 * whiteDensityGain(sampleRate), 1);
+    // Preserve in-band density through 96 kHz. Above that, accept drift to
+    // keep white's raw peak at or below the 96 kHz bound (about 0.71).
+    const gain = 0.5 * Math.min(whiteDensityGain(sampleRate), Math.SQRT2);
     let peak = 0;
     let squares = 0;
     for (let i = 0; i < length; i++) {
@@ -189,6 +226,7 @@ export const GENERATORS = {
 
   /** Brownian / red noise — leaky integrator of white noise (−6 dB/octave). */
   brown(data, length, sampleRate = REFERENCE_RATE) {
+    if (sampleRate === REFERENCE_RATE) return fillReferenceBrown(data, length);
     let peak = 0;
     let squares = 0;
     const warm = fillSeamHead(length, sampleRate);
@@ -295,8 +333,11 @@ export const GENERATORS = {
   fan(data, length, sampleRate = REFERENCE_RATE) {
     let peak = 0;
     let squares = 0;
-    const referencePole = 1 / (1 + 2 * Math.PI * 2600 / REFERENCE_RATE);
-    const alphaLp = 1 - referencePole ** (REFERENCE_RATE / sampleRate);
+    const dt = 1 / REFERENCE_RATE;
+    const referenceAlpha = dt / (1 / (2 * Math.PI * 2600) + dt);
+    const alphaLp = sampleRate === REFERENCE_RATE
+      ? referenceAlpha
+      : 1 - (1 - referenceAlpha) ** (REFERENCE_RATE / sampleRate);
     const gain = FAN_GAIN * whiteDensityGain(sampleRate);
     // One slow cycle per buffer. Written as a period that already divides
     // BUFFER_DURATION so `lfoStep` has nothing to round and the number here is
@@ -362,7 +403,7 @@ export const GENERATORS = {
     const swellCos = Math.cos(swell);
     const depth = 0.14;
     const warm = fillSeamHead(length, sampleRate);
-    const [pole, feed] = lowpassPole(1 / 1.02, 0.02 / 1.02, sampleRate);
+    const [pole, feed] = brownCoeffs(sampleRate);
     const gain = RAIN_GAIN * whiteDensityGain(sampleRate);
     let bed = 0;
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -372,7 +413,7 @@ export const GENERATORS = {
       let cosPhase = 1;
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
-        bed = pole * bed + feed * white;
+        bed = (pole * bed + feed * white) / 1.02;
         const y0 = b0 * white + b2 * x2 - a1 * y1 - a2 * y2;
         x2 = x1; x1 = white;
         y2 = y1; y1 = y0;

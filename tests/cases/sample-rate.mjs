@@ -1,6 +1,7 @@
 import { assert, assertEqual } from '../lib/helpers.mjs';
 
 export const sampleRates = [44100, 48000, 96000];
+export const referenceRate = 48000;
 export const bandEdges = [25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800];
 
 export function seededRandom(seed) {
@@ -84,6 +85,22 @@ export function spectrumLevels(data, rate) {
 }
 
 export function registerSampleRateCases(test) {
+  test('white density gain stays capped above 96 kHz', async page => {
+    const peaks = await page.evaluate(async () => {
+      const { GENERATORS } = await import('/js/noise.js');
+      const random = Math.random;
+      try {
+        Math.random = () => 0;
+        return [48000, 96000, 192000].map(rate => GENERATORS.white(new Float32Array(1), 1, rate).peak);
+      } finally {
+        Math.random = random;
+      }
+    });
+    assertEqual(peaks[0], 0.5, 'white reference peak');
+    assertEqual(peaks[1], Math.fround(Math.SQRT1_2), 'white 96 kHz peak');
+    assertEqual(peaks[2], peaks[1], 'white headroom at 192 kHz');
+  });
+
   test('native sample rates preserve noise level, spectrum, headroom and the 12-second loop', async page => {
     const reports = await page.evaluate(async () => {
       const { generateMeasuredNoiseBuffer, GENERATORS } = await import('/js/noise.js');
@@ -151,7 +168,7 @@ export function registerSampleRateCases(test) {
       const match = db(m.matchPower / centre ** 2);
       assert(Math.abs(match) <= 2, `${label} is ${match.toFixed(2)} dB from the brown/pink centre`);
 
-      const reference = reports.find(r => r.rate === sampleRates[0] && r.colour === m.colour);
+      const reference = reports.find(r => r.rate === referenceRate && r.colour === m.colour);
       const drift = db(m.weighted / reference.weighted);
       assert(Math.abs(drift) <= 1, `${label} A-weighted drift ${drift.toFixed(2)} dB`);
       for (const [i, power] of m.bands.entries()) {

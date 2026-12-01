@@ -1,7 +1,8 @@
 // Run from this checkout with an optional path to a baseline checkout or archive.
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bandEdges, sampleRates, seededRandom, spectrumLevels } from '../../../../tests/cases/sample-rate.mjs';
+import { bandEdges, referenceRate, sampleRates, seededRandom, spectrumLevels } from '../../../../tests/cases/sample-rate.mjs';
 
 const { GENERATORS } = await import(process.argv[2]
   ? pathToFileURL(resolve(process.argv[2], 'js/noise.js'))
@@ -20,6 +21,7 @@ for (const [colour, generate] of Object.entries(GENERATORS)) {
     let peak = 0;
     let meanSquare = 0;
     const generationMs = [];
+    const hash = createHash('sha256');
     for (const seed of [0, ...seeds]) {
       let metrics;
       try {
@@ -31,6 +33,7 @@ for (const [colour, generate] of Object.entries(GENERATORS)) {
         Math.random = random;
       }
       if (seed === 0) continue; // Warm up the generator before measuring.
+      hash.update(new Uint8Array(data.buffer));
       peak = Math.max(peak, metrics.peak);
       meanSquare += metrics.rms ** 2 / seeds.length;
       const spectrum = spectrumLevels(data, rate);
@@ -38,13 +41,13 @@ for (const [colour, generate] of Object.entries(GENERATORS)) {
       spectrum.bands.forEach((power, i) => { powers[i] += power / seeds.length; });
     }
     generationMs.sort((a, b) => a - b);
-    results.push({ colour, rate, meanSquare, weighted, powers, peak, generationMs: generationMs[1] });
+    results.push({ colour, rate, meanSquare, weighted, powers, peak, digest: hash.digest('hex'), generationMs: generationMs[1] });
   }
 }
 
 console.log(JSON.stringify({
-  seeds, bandEdges, results: results.map(row => {
-    const ref = results.find(r => r.colour === row.colour && r.rate === sampleRates[0]);
+  seeds, bandEdges, referenceRate, results: results.map(row => {
+    const ref = results.find(r => r.colour === row.colour && r.rate === referenceRate);
     return {
       colour: row.colour,
       rate: row.rate,
@@ -54,6 +57,7 @@ console.log(JSON.stringify({
       aWeightedDriftDb: db(row.weighted / ref.weighted),
       bandDriftDb: row.powers.map((power, i) => db(power / ref.powers[i])),
       peak: +row.peak.toFixed(4),
+      digest: row.digest,
       generationMs: +row.generationMs.toFixed(2),
     };
   }),

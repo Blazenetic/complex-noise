@@ -418,8 +418,8 @@ the name to `NOISE_TYPES` in `js/constants.js`, add a
 needed; `app.js` binds from `data-type`. The type selector is a 3-column grid, so
 colours arrive in rows of three.
 
-Read the header comment in `js/noise.js` first — it carries three rules with
-teeth, and `tests/cases/audio.mjs` asserts all three:
+Read the header comment in `js/noise.js` first. The audio and sample-rate tests
+check these four rules:
 
 - **Loudness is matched A-weighted, not on RMS.** Where the energy sits matters
   as much as how much of it there is. Equal-RMS put the first cut of green
@@ -427,6 +427,9 @@ teeth, and `tests/cases/audio.mjs` asserts all three:
 - **Leave headroom.** A noise of this buffer length peaks near 5.15× its RMS, so
   an RMS much over 0.2 clips on the loudest sample.
 - **Be periodic over the buffer, not merely long.** See the bite below.
+- **Keep the spectrum stable across rates.** Derive coefficients from the
+  context sample rate (fs), preserve the 48 kHz reference sound, and scale
+  output by `whiteDensityGain(fs)`. Check matching and headroom across rates.
 
 **Rebrand** — every colour is a CSS custom property in the `:root` /
 `[data-still-theme="…"]` blocks at the top of `css/styles.css`.

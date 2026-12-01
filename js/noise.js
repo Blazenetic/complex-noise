@@ -9,14 +9,15 @@
  *
  * 1. Add a fill function to `GENERATORS` below. It receives the Float32Array to
  *    populate, its length, and the context sample rate, and should write
- *    samples in roughly the −1…1 range.
+ *    samples in roughly the −1…1 range. Derive frequency-dependent
+ *    coefficients from the sample rate and scale output by `whiteDensityGain`.
  * 2. Add the name to `NOISE_TYPES` in constants.js.
  * 3. Add a `<button class="type-btn" data-type="...">` in index.html.
  *
  * app.js wires the button automatically from `data-type`, so no event code
  * needs to change.
  *
- * ## Three rules a new colour has to obey
+ * ## Four rules a new colour has to obey
  *
  * **Match the perceived loudness of the existing colours.** Switching colour
  * mid-session must not change how loud the room is — people are asleep in front
@@ -43,6 +44,11 @@
  *   mid-cycle at every wrap — +0.7 dB (fan) and +1.0 dB (rain) on the first cut
  *   of those two. Derive its rate from `lfoStep()`.
  *
+ * **Keep the spectrum stable across sample rates.** Derive coefficients from
+ * the context sample rate (fs) in Hz, using the existing 48 kHz sound as the
+ * reference. Use `whiteDensityGain(fs)` to compensate for the change in white
+ * power per Hz, then check A-weighted matching and headroom at each rate.
+ *
  * ## The seam pass
  *
  * A stable IIR filter fed a periodic input settles into a periodic output, but
@@ -66,34 +72,51 @@
 
 import { BUFFER_DURATION, DEFAULTS } from './constants.js';
 
-/**
- * How many samples the seam pass re-filters.
- *
- * It has to be several time constants of the slowest pole used by any generator
- * here. Pink's slowest pole is 0.99886, a time constant of ~877 samples, so
- * 16384 is roughly nineteen of them and the residual mismatch at the join is
- * e⁻¹⁹ — nothing. Raise it if a generator ever grows a slower pole.
- */
+const REFERENCE_RATE = 48000;
 const SEAM_WARMUP = 16384;
+let seamScratch = new Float32Array(SEAM_WARMUP);
 
 /**
- * White-noise scratch for the seam pass — the head of the sequence, which each
- * stateful generator consumes twice. It is module-owned because generators run
- * synchronously: allocating 64 KB on every colour change only gives the garbage
- * collector more work, while a full sequence copy would cost several megabytes.
+ * Re-filter about nineteen time constants of pink's slowest pole (0.99886
+ * at 48 kHz). Keep the warmup in seconds as the poles move with sample rate.
+ * Reuse the scratch across synchronous generations and grow only as needed.
  */
-const seamScratch = new Float32Array(SEAM_WARMUP);
-
-/**
- * Fill the reusable seam scratch and return its active length.
- *
- * @param {number} length buffer length in samples
- * @returns {number}
- */
-function fillSeamHead(length) {
-  const n = Math.min(SEAM_WARMUP, length);
+function fillSeamHead(length, sampleRate) {
+  const n = Math.min(Math.ceil(SEAM_WARMUP * sampleRate / REFERENCE_RATE), length);
+  if (n > seamScratch.length) seamScratch = new Float32Array(n);
   for (let i = 0; i < n; i++) seamScratch[i] = Math.random() * 2 - 1;
   return n;
+}
+
+/**
+ * Match the pole's decay in seconds and keep its DC gain. The output gain
+ * separately compensates for white power per Hz falling as the rate rises.
+ */
+function lowpassPole(pole, feed, sampleRate) {
+  const decay = pole ** (REFERENCE_RATE / sampleRate);
+  return [decay, feed * ((1 - decay) / (1 - pole))];
+}
+
+// Keep the reference recurrence's division and rounding, including when
+// the coefficients are adjusted for a different clock.
+function brownCoeffs(sampleRate) {
+  if (sampleRate === REFERENCE_RATE) return [1, 0.02];
+  const [pole, feed] = lowpassPole(1 / 1.02, 0.02 / 1.02, sampleRate);
+  return [pole * 1.02, feed * 1.02];
+}
+
+function whiteDensityGain(sampleRate) {
+  return Math.sqrt(sampleRate / REFERENCE_RATE);
+}
+
+function pinkPoles(sampleRate) {
+  return [
+    lowpassPole(0.99886, 0.0555179, sampleRate),
+    lowpassPole(0.99332, 0.0750759, sampleRate),
+    lowpassPole(0.96900, 0.1538520, sampleRate),
+    lowpassPole(0.86650, 0.3104856, sampleRate),
+    lowpassPole(0.55000, 0.5329522, sampleRate),
+  ];
 }
 
 /**
@@ -144,18 +167,6 @@ function bandpassCoeffs(f0, q, sampleRate) {
 }
 
 /**
- * Smoothing coefficient for a one-pole lowpass at `cutoff`.
- * @param {number} cutoff in Hz
- * @param {number} sampleRate
- * @returns {number} 0…1
- */
-function onePoleAlpha(cutoff, sampleRate) {
-  const rc = 1 / (2 * Math.PI * cutoff);
-  const dt = 1 / sampleRate;
-  return dt / (rc + dt);
-}
-
-/**
  * Output gains for the three newer colours, set by measurement rather than by
  * ear: each lands its colour inside a decibel of the brown/pink A-weighted
  * centre while keeping the peak under about 0.95. Green sits deliberately a
@@ -166,23 +177,46 @@ const GREEN_GAIN = 1.28;
 const FAN_GAIN = 1.08;
 const RAIN_GAIN = 0.72;
 
+// Keep the 48 kHz rounding path separate from the multiply-only recurrence.
+// A per-sample choice slowed the 96 kHz fill. Both paths use the same seam pass.
+function fillReferenceBrown(data, length) {
+  const warm = fillSeamHead(length, REFERENCE_RATE);
+  let lastOut = 0;
+  let peak = 0;
+  let squares = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const end = pass === 0 ? length : warm;
+    for (let i = 0; i < end; i++) {
+      const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      const sample = Math.fround(lastOut * 3.5);
+      data[i] = sample;
+      if (pass !== 0 || i >= warm) {
+        peak = Math.max(peak, Math.abs(sample));
+        squares += sample * sample;
+      }
+    }
+  }
+  return { peak, rms: Math.sqrt(squares / length) };
+}
+
 /**
  * Sample generators keyed by noise colour.
  *
- * The sample rate is only needed by colours with a frequency-dependent stage;
- * the original three are scale-free and take two arguments. It defaults rather
- * than being required so that a direct call cannot quietly fill a buffer with
- * NaN — silence is the one failure this app must never ship.
+ * Defaults to the original tuning rate for direct calls without a context.
  *
  * @type {Record<string, (data: Float32Array, length: number, sampleRate?: number) => {peak: number, rms: number}>}
  */
 export const GENERATORS = {
   /** Flat spectrum — equal energy per hertz. Stateless, so already periodic. */
-  white(data, length) {
+  white(data, length, sampleRate = REFERENCE_RATE) {
+    // Preserve in-band density through 96 kHz. Above that, accept drift to
+    // keep white's raw peak at or below the 96 kHz bound (about 0.71).
+    const gain = 0.5 * Math.min(whiteDensityGain(sampleRate), Math.SQRT2);
     let peak = 0;
     let squares = 0;
     for (let i = 0; i < length; i++) {
-      const sample = Math.fround((Math.random() * 2 - 1) * 0.5);
+      const sample = Math.fround((Math.random() * 2 - 1) * gain);
       data[i] = sample;
       peak = Math.max(peak, Math.abs(sample));
       squares += sample * sample;
@@ -191,17 +225,20 @@ export const GENERATORS = {
   },
 
   /** Brownian / red noise — leaky integrator of white noise (−6 dB/octave). */
-  brown(data, length) {
+  brown(data, length, sampleRate = REFERENCE_RATE) {
+    if (sampleRate === REFERENCE_RATE) return fillReferenceBrown(data, length);
     let peak = 0;
     let squares = 0;
-    const warm = fillSeamHead(length);
-    let lastOut = 0.0;
+    const warm = fillSeamHead(length, sampleRate);
+    const [pole, feed] = lowpassPole(1 / 1.02, 0.02 / 1.02, sampleRate);
+    const gain = 3.5 * whiteDensityGain(sampleRate);
+    let lastOut = 0;
     for (let pass = 0; pass < 2; pass++) {
       const end = pass === 0 ? length : warm;
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
-        lastOut = (lastOut + (0.02 * white)) / 1.02;
-        const sample = Math.fround(lastOut * 3.5);
+        lastOut = pole * lastOut + feed * white;
+        const sample = Math.fround(lastOut * gain);
         data[i] = sample;
         if (pass !== 0 || i >= warm) {
           peak = Math.max(peak, Math.abs(sample));
@@ -213,22 +250,26 @@ export const GENERATORS = {
   },
 
   /** Pink noise — Paul Kellet refined multi-pole approximation (−3 dB/octave). */
-  pink(data, length) {
+  pink(data, length, sampleRate = REFERENCE_RATE) {
+    const gain = 0.11 * whiteDensityGain(sampleRate);
     let peak = 0;
     let squares = 0;
-    const warm = fillSeamHead(length);
+    const warm = fillSeamHead(length, sampleRate);
+    const [[p0, f0], [p1, f1], [p2, f2], [p3, f3], [p4, f4]] = pinkPoles(sampleRate);
+    // Keep Kellet's near-Nyquist correction (negative pole and one-sample tap)
+    // tied to the digital band edge. The positive poles shape the audible slope.
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
     for (let pass = 0; pass < 2; pass++) {
       const end = pass === 0 ? length : warm;
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
+        b0 = p0 * b0 + white * f0;
+        b1 = p1 * b1 + white * f1;
+        b2 = p2 * b2 + white * f2;
+        b3 = p3 * b3 + white * f3;
+        b4 = p4 * b4 + white * f4;
         b5 = -0.7616 * b5 - white * 0.0168980;
-        const sample = Math.fround((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11);
+        const sample = Math.fround((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * gain);
         data[i] = sample;
         b6 = white * 0.115926;
         if (pass !== 0 || i >= warm) {
@@ -249,11 +290,12 @@ export const GENERATORS = {
    * cost of one biquad. The ear is much more sensitive here than in brown's
    * bass-heavy range, so its output is matched perceptually rather than by RMS.
    */
-  green(data, length, sampleRate = 44100) {
+  green(data, length, sampleRate = REFERENCE_RATE) {
+    const gain = GREEN_GAIN * whiteDensityGain(sampleRate);
     let peak = 0;
     let squares = 0;
     const { b0, b2, a1, a2 } = bandpassCoeffs(520, 1.0, sampleRate);
-    const warm = fillSeamHead(length);
+    const warm = fillSeamHead(length, sampleRate);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (let pass = 0; pass < 2; pass++) {
       const end = pass === 0 ? length : warm;
@@ -262,7 +304,7 @@ export const GENERATORS = {
         const y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2;
         x2 = x1; x1 = x0;
         y2 = y1; y1 = y0;
-        const sample = Math.fround(y0 * GREEN_GAIN);
+        const sample = Math.fround(y0 * gain);
         data[i] = sample;
         if (pass !== 0 || i >= warm) {
           peak = Math.max(peak, Math.abs(sample));
@@ -288,10 +330,15 @@ export const GENERATORS = {
    * sound is not dead flat, nowhere near enough to read as a beat. It runs a
    * whole number of cycles per buffer — see `lfoStep()`.
    */
-  fan(data, length, sampleRate = 44100) {
+  fan(data, length, sampleRate = REFERENCE_RATE) {
     let peak = 0;
     let squares = 0;
-    const alphaLp = onePoleAlpha(2600, sampleRate);
+    const dt = 1 / REFERENCE_RATE;
+    const referenceAlpha = dt / (1 / (2 * Math.PI * 2600) + dt);
+    const alphaLp = sampleRate === REFERENCE_RATE
+      ? referenceAlpha
+      : 1 - (1 - referenceAlpha) ** (REFERENCE_RATE / sampleRate);
+    const gain = FAN_GAIN * whiteDensityGain(sampleRate);
     // One slow cycle per buffer. Written as a period that already divides
     // BUFFER_DURATION so `lfoStep` has nothing to round and the number here is
     // the number you hear.
@@ -299,7 +346,10 @@ export const GENERATORS = {
     const lfoSin = Math.sin(lfo);
     const lfoCos = Math.cos(lfo);
     const depth = 0.11;
-    const warm = fillSeamHead(length);
+    const warm = fillSeamHead(length, sampleRate);
+    const [[p0, f0], [p1, f1], [p2, f2], [p3, f3], [p4, f4]] = pinkPoles(sampleRate);
+    // Keep Kellet's near-Nyquist correction (negative pole and one-sample tap)
+    // tied to the digital band edge. The positive poles shape the audible slope.
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
     let lp = 0;
     for (let pass = 0; pass < 2; pass++) {
@@ -308,16 +358,16 @@ export const GENERATORS = {
       let cosPhase = 1;
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
+        b0 = p0 * b0 + white * f0;
+        b1 = p1 * b1 + white * f1;
+        b2 = p2 * b2 + white * f2;
+        b3 = p3 * b3 + white * f3;
+        b4 = p4 * b4 + white * f4;
         b5 = -0.7616 * b5 - white * 0.0168980;
         const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
         b6 = white * 0.115926;
         lp += alphaLp * (pink - lp);
-        const sample = Math.fround(lp * (1 + depth * sinPhase) * FAN_GAIN);
+        const sample = Math.fround(lp * (1 + depth * sinPhase) * gain);
         data[i] = sample;
         const nextSin = sinPhase * lfoCos + cosPhase * lfoSin;
         cosPhase = cosPhase * lfoCos - sinPhase * lfoSin;
@@ -343,7 +393,7 @@ export const GENERATORS = {
    * Everything stays a continuous stochastic process, so there is no event to
    * be startled by and nothing that has to line up with the loop point.
    */
-  rain(data, length, sampleRate = 44100) {
+  rain(data, length, sampleRate = REFERENCE_RATE) {
     let peak = 0;
     let squares = 0;
     const { b0, b2, a1, a2 } = bandpassCoeffs(1400, 1.2, sampleRate);
@@ -352,7 +402,9 @@ export const GENERATORS = {
     const swellSin = Math.sin(swell);
     const swellCos = Math.cos(swell);
     const depth = 0.14;
-    const warm = fillSeamHead(length);
+    const warm = fillSeamHead(length, sampleRate);
+    const [pole, feed] = brownCoeffs(sampleRate);
+    const gain = RAIN_GAIN * whiteDensityGain(sampleRate);
     let bed = 0;
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (let pass = 0; pass < 2; pass++) {
@@ -361,12 +413,12 @@ export const GENERATORS = {
       let cosPhase = 1;
       for (let i = 0; i < end; i++) {
         const white = i < warm ? seamScratch[i] : Math.random() * 2 - 1;
-        bed = (bed + (0.02 * white)) / 1.02;
+        bed = (pole * bed + feed * white) / 1.02;
         const y0 = b0 * white + b2 * x2 - a1 * y1 - a2 * y2;
         x2 = x1; x1 = white;
         y2 = y1; y1 = y0;
         const surface = y0 * 0.9 * (1 + depth * sinPhase);
-        const sample = Math.fround((bed * 3.5 * 0.65 + surface) * RAIN_GAIN);
+        const sample = Math.fround((bed * 3.5 * 0.65 + surface) * gain);
         data[i] = sample;
         const nextSin = sinPhase * swellCos + cosPhase * swellSin;
         cosPhase = cosPhase * swellCos - sinPhase * swellSin;

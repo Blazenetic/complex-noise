@@ -452,19 +452,30 @@ export function registerPlaybackCases(test) {
   });
 
   for (const type of ['brown', 'pink', 'white', 'green', 'fan', 'rain']) {
-    test(`EQ corners keep ${type} below 1.0 before the shaper`, async page => {
+    test(`EQ corners keep ${type} within the seeded and output peak limits`, async page => {
       const rows = await page.evaluate(async type => {
-        const { scanEqCorners } = await import('/tests/cases/audio.mjs');
-        return scanEqCorners(type, [1]);
+        const { renderEqGraph, scanEqCorners, signalPeak } = await import('/tests/cases/audio.mjs');
+        const corners = await scanEqCorners(type, [1]);
+        const additionalPeaks = [];
+        for (const seed of [7, 20261130]) {
+          const { post } = await renderEqGraph({ type, volume: 1, eq: [12, 12, 12], seed });
+          additionalPeaks.push({ seed, peak: signalPeak(post) });
+        }
+        return { corners, additionalPeaks };
       }, type);
-      for (const { volume, eq, pre, post, trim } of rows) {
+      for (const { volume, eq, pre, post, trim } of rows.corners) {
         const label = `${type} EQ ${eq.join('/')} at volume ${volume}`;
         if (eq.every(gain => gain === 0)) {
           assertEqual(trim, 1, `${label} unity trim`);
         } else {
-          assert(pre <= 1, `${label} reached ${pre} before the shaper`);
+          // This bound is for seed 1 only. Other buffers can exceed 1.0
+          // before the shaper, whose output ceiling applies to every seed.
+          assert(pre <= 1, `${label}, seed 1 reached ${pre} before the shaper`);
         }
         assert(post > 0 && post <= 0.900001, `${label} has an invalid destination peak of ${post}`);
+      }
+      for (const { seed, peak } of rows.additionalPeaks) {
+        assert(peak > 0 && peak <= 0.900001, `${type} all bands +12, seed ${seed} reached ${peak} at the output`);
       }
     });
   }

@@ -151,12 +151,14 @@ mid-band and white treble. See the [round-two evidence](../.codex/evidence/2026-
 for the seed sets, full corner results, attack mutation and matched transport
 and preparation measurements.
 
-These seeded Chromium renders exercise the controller and shaper. The
-spectral model estimates peaks, so other buffers, browser engines and
-automation sequences can yield different results. A natural flat peak can
-exceed 1.0, in which case the effective trim ceiling preserves that reference
-as a small EQ change approaches flat. Physical-device playback and battery
-cost remain unmeasured.
+Seed 1 stayed at or below 1.0 before the shaper in the non-flat corner scan.
+That result is specific to the tested seed. Some seeds reach about 1.10
+before the shaper at +12 dB on all three bands. The output stays at or below
+0.9 in every case. The regression also checks the output ceiling at full
+volume with all three bands boosted for two more seeds per colour.
+A natural flat peak can exceed 1.0. The effective trim ceiling preserves
+that flat reference as a small EQ change approaches flat. Physical-device
+playback and battery cost remain unmeasured.
 
 ### Output RMS and trim
 

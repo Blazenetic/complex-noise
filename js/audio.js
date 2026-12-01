@@ -39,7 +39,7 @@ import {
   EQ_MIN_DB,
   EQ_MAX_DB,
 } from './constants.js';
-import { write, writeThrottled, read, readPersisted, readNumber, readEnum, clamp } from './storage.js';
+import { write, writeThrottled, read, readPersisted, acceptPersisted, readNumber, readEnum, clamp } from './storage.js';
 import { generateMeasuredNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
@@ -1144,6 +1144,13 @@ function restoreVolume() {
   return choice;
 }
 
+function volumePairMatches({ gain, position }) {
+  if (gain === null || position === null) return false;
+  const fromGain = Math.cbrt(gain);
+  // Allow rounding of the inverse conversion without treating mute as nonzero.
+  return Math.abs(fromGain - position) <= 2 * Number.EPSILON * Math.max(fromGain, position);
+}
+
 function syncSharedVolume(event) {
   if (event.key !== STORAGE_KEYS.volume && event.key !== STORAGE_KEYS.volumeSlider) return;
   // A new tab writes the two keys together. Read the pair after the native
@@ -1152,14 +1159,22 @@ function syncSharedVolume(event) {
   volumeSyncId = setTimeout(() => {
     volumeSyncId = null;
     const persisted = readVolumePair(readPersisted);
-    const incoming = quieterVolume(persisted);
-    if (!incoming) return;
+    let choice = persisted;
+    if (volumePairMatches(persisted)) {
+      // The current version saved a complete choice. Adopt it without echoing
+      // it or letting a superseded local save overwrite it later.
+      acceptPersisted(STORAGE_KEYS.volume, persisted.gain);
+      acceptPersisted(STORAGE_KEYS.volumeSlider, persisted.position);
+    } else {
+      const incoming = quieterVolume(persisted);
+      if (!incoming) return;
 
-    // A queued or failed local write cannot hide a quieter shared choice.
-    const local = readVolumePair(read);
-    const localChoice = quieterVolume(local);
-    const choice = localChoice && localChoice.gain < incoming.gain ? localChoice : incoming;
-    repairVolumePair(choice, persisted, local);
+      // A queued or failed local write cannot hide a quieter shared choice.
+      const local = readVolumePair(read);
+      const localChoice = quieterVolume(local);
+      choice = localChoice && localChoice.gain < incoming.gain ? localChoice : incoming;
+      repairVolumePair(choice, persisted, local);
+    }
     if (choice.gain !== currentVolume || choice.position !== currentVolumeSlider) {
       setListeningVolume(choice.gain, choice.position);
     }

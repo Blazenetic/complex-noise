@@ -93,6 +93,17 @@ export function readPersisted(key) {
 }
 
 /**
+ * Adopt a shared value already on disk, discarding this tab's superseded write.
+ * @param {string} key
+ * @param {string|number|boolean} value
+ */
+export function acceptPersisted(key, value) {
+  pending.delete(key);
+  unsaved.delete(key);
+  memory.set(key, String(value));
+}
+
+/**
  * Write a value (coerced to string). Never throws. Returns true if saved to disk.
  * @param {string} key
  * @param {string|number|boolean} value

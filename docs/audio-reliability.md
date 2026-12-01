@@ -110,9 +110,10 @@ The old and new versions share two values. `complexNoise_volume` always holds
 the linear gain, so an older version or rollback starts at the saved level.
 `complexNoise_volumeCubicV1` holds the corresponding slider position and
 marks the migration. Writes from the new version keep both values in step.
-On load and on a storage event from another tab, the new version keeps the
-quieter gain if the two valid values disagree and rewrites the pair. This
-also handles a partial save. If either value is invalid, the other valid
+An open tab follows a matching pair saved by another current-version tab,
+including a deliberate raise, and does not write it back. On load or when an
+incoming pair disagrees, the new version keeps the quieter valid gain and
+repairs the pair. This handles old-version writes and partial saves. If either value is invalid, the other valid
 value supplies the gain. If both are invalid on load, gain defaults to 0.22.
 An open tab already running pre-A6 code picks up the shared gain the next
 time it loads. The new version listens for changes while it is open.

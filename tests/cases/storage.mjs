@@ -194,6 +194,61 @@ export function registerPersistenceCases(test) {
     }
   });
 
+  test('volume raises follow a current-version tab without writing back', async page => {
+    const second = await page.context().newPage();
+    try {
+      const awaitGain = (tab, gain) => until(tab, gain =>
+        window.complexNoiseStill.getAudioState().volume === gain, 3000, 'the tab follows the shared gain', gain);
+      await page.locator('#volume').fill('0.5');
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await second.goto(page.url());
+      await until(second, () => window.complexNoiseStill, 5000, 'second app boots');
+      await awaitGain(second, 0.125);
+
+      await second.locator('#volume').fill('0.75');
+      await awaitGain(page, 0.75 ** 3);
+      assertEqual(await page.locator('#volume').inputValue(), '0.75', 'the first slider follows the raise');
+
+      // A rejected local save leaves a quieter value in memory. It must not
+      // undo the next complete choice made in the other current-version tab.
+      await page.evaluate(() => {
+        const setItem = Storage.prototype.setItem;
+        window.blockLocalVolume = true;
+        window.volumeWritebacks = [];
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'complexNoise_volume' || key === 'complexNoise_volumeCubicV1') {
+            if (window.blockLocalVolume) throw new window.DOMException('Storage is full', 'QuotaExceededError');
+            window.volumeWritebacks.push([key, value]);
+          }
+          return setItem.call(this, key, value);
+        };
+      });
+      await page.locator('#volume').fill('0.25');
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('pagehide'));
+        window.blockLocalVolume = false;
+      });
+
+      const position = 1;
+      const gain = position ** 3;
+      await second.locator('#volume').fill(String(position));
+      await awaitGain(page, gain);
+      await awaitGain(second, gain);
+      const saved = await page.evaluate(async () => {
+        const { read } = await import('/js/storage.js');
+        const keys = ['complexNoise_volume', 'complexNoise_volumeCubicV1'];
+        window.dispatchEvent(new Event('pagehide'));
+        return { persisted: keys.map(key => Number(localStorage.getItem(key))),
+          local: keys.map(key => Number(read(key))), writes: window.volumeWritebacks };
+      });
+      assertEqual(saved.persisted.join(','), [gain, position].join(','), 'the raising tab owns the saved pair');
+      assertEqual(saved.local.join(','), saved.persisted.join(','), 'stale local writes no longer shadow the pair');
+      assertEqual(saved.writes.length, 0, 'adoption never writes the pair back');
+    } finally {
+      await second.close();
+    }
+  });
+
   test('volume range starts at the soft default when storage is blocked', async page => {
     await page.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', {

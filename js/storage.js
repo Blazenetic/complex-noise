@@ -80,6 +80,30 @@ export function read(key) {
 }
 
 /**
+ * Read the shared value even if this tab has a pending or failed write.
+ * @param {string} key
+ * @returns {string|null}
+ */
+export function readPersisted(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * Adopt a shared value already on disk, discarding this tab's superseded write.
+ * @param {string} key
+ * @param {string|number|boolean} value
+ */
+export function acceptPersisted(key, value) {
+  pending.delete(key);
+  unsaved.delete(key);
+  memory.set(key, String(value));
+}
+
+/**
  * Write a value (coerced to string). Never throws. Returns true if saved to disk.
  * @param {string} key
  * @param {string|number|boolean} value

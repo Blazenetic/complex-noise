@@ -39,7 +39,7 @@ import {
   EQ_MIN_DB,
   EQ_MAX_DB,
 } from './constants.js';
-import { write, writeThrottled, read, readNumber, readEnum, clamp } from './storage.js';
+import { write, writeThrottled, read, readPersisted, acceptPersisted, readNumber, readEnum, clamp } from './storage.js';
 import { generateMeasuredNoiseBuffer } from './noise.js';
 
 // --- Module-private audio nodes ---
@@ -78,7 +78,8 @@ let analyser = null;
 
 // --- Module-private state (restored from storage) ---
 let currentType = readEnum(STORAGE_KEYS.type, NOISE_TYPES, DEFAULTS.type);
-let currentVolume = normaliseVolume(readNumber(STORAGE_KEYS.volume, DEFAULTS.volume));
+let { gain: currentVolume, position: currentVolumeSlider } = restoreVolume();
+let volumeSyncId = null;
 let timerHours = normaliseTimerHours(read(STORAGE_KEYS.timer));
 let timerStopAt = normaliseTimerStopAt(read(STORAGE_KEYS.timerStopAt));
 let timerFadeSeconds = normaliseTimerFadeSeconds(read(STORAGE_KEYS.timerFadeSeconds));
@@ -359,6 +360,7 @@ export function getState() {
     isPlaying,
     type: currentType,
     volume: currentVolume,
+    volumeSlider: currentVolumeSlider,
     timerHours,
     timerStopAt,
     timerFadeSeconds,
@@ -1102,17 +1104,111 @@ function scheduleTypeSwitch() {
   typeSwitchTimerId = setTimeout(replace, TYPE_SWITCH_FADE_OUT * 1000 + 10);
 }
 
-function normaliseVolume(value) {
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULTS.volume;
+function parseStoredVolume(raw) {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return value >= 0 && value <= 1 ? value : null;
+}
+
+function readVolumePair(readValue) {
+  return {
+    gain: parseStoredVolume(readValue(STORAGE_KEYS.volume)),
+    position: parseStoredVolume(readValue(STORAGE_KEYS.volumeSlider)),
+  };
+}
+
+function quieterVolume({ gain, position }) {
+  if (gain === null) return position === null ? null : { gain: position ** 3, position };
+  const fromGain = Math.cbrt(gain);
+  // Treat the direct cube root as the exact migration of the legacy number.
+  // Cubing it back can round up or down by one bit.
+  if (position === null || position === fromGain || gain < position ** 3) {
+    return { gain, position: fromGain };
+  }
+  return { gain: position ** 3, position };
+}
+
+function repairVolumePair(choice, persisted, local = persisted) {
+  if (choice.gain !== persisted.gain || choice.gain !== local.gain) {
+    write(STORAGE_KEYS.volume, choice.gain);
+  }
+  if (choice.position !== persisted.position || choice.position !== local.position) {
+    write(STORAGE_KEYS.volumeSlider, choice.position);
+  }
+}
+
+function restoreVolume() {
+  const saved = readVolumePair(read);
+  const choice = quieterVolume(saved) ?? { gain: DEFAULTS.volume, position: Math.cbrt(DEFAULTS.volume) };
+  repairVolumePair(choice, saved);
+  return choice;
+}
+
+function volumePairMatches({ gain, position }) {
+  if (gain === null || position === null) return false;
+  const fromGain = Math.cbrt(gain);
+  // Allow rounding of the inverse conversion without treating mute as nonzero.
+  return Math.abs(fromGain - position) <= 2 * Number.EPSILON * Math.max(fromGain, position);
+}
+
+function syncSharedVolume(event) {
+  if (event.key !== STORAGE_KEYS.volume && event.key !== STORAGE_KEYS.volumeSlider) return;
+  // A new tab writes the two keys together. Read the pair after the native
+  // events arrive, so the first notification cannot lock in an intermediate gain.
+  if (volumeSyncId !== null) return;
+  volumeSyncId = setTimeout(() => {
+    volumeSyncId = null;
+    const persisted = readVolumePair(readPersisted);
+    let choice = persisted;
+    if (volumePairMatches(persisted)) {
+      // The current version saved a complete choice. Adopt it without echoing
+      // it or letting a superseded local save overwrite it later.
+      acceptPersisted(STORAGE_KEYS.volume, persisted.gain);
+      acceptPersisted(STORAGE_KEYS.volumeSlider, persisted.position);
+    } else {
+      const incoming = quieterVolume(persisted);
+      if (!incoming) return;
+
+      // A queued or failed local write cannot hide a quieter shared choice.
+      const local = readVolumePair(read);
+      const localChoice = quieterVolume(local);
+      choice = localChoice && localChoice.gain < incoming.gain ? localChoice : incoming;
+      repairVolumePair(choice, persisted, local);
+    }
+    if (choice.gain !== currentVolume || choice.position !== currentVolumeSlider) {
+      setListeningVolume(choice.gain, choice.position);
+    }
+  }, 25);
 }
 
 /**
- * Set listening volume and persist the choice.
+ * Set linear listening gain and persist the corresponding slider position.
  * @param {number} v 0–1
  */
 export function setVolume(v) {
-  currentVolume = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
-  writeThrottled(STORAGE_KEYS.volume, currentVolume);
+  const gain = Number.isFinite(v) ? clamp(v, 0, 1) : DEFAULTS.volume;
+  applyVolume(gain, Math.cbrt(gain));
+}
+
+/** Set the 0–1 slider position, using its cube as linear listening gain. */
+export function setVolumeSlider(value) {
+  if (!Number.isFinite(value)) {
+    setVolume(DEFAULTS.volume);
+    return;
+  }
+  const position = clamp(value, 0, 1);
+  applyVolume(position ** 3, position);
+}
+
+function applyVolume(gain, position) {
+  writeThrottled(STORAGE_KEYS.volume, gain);
+  writeThrottled(STORAGE_KEYS.volumeSlider, position);
+  setListeningVolume(gain, position);
+}
+
+function setListeningVolume(gain, position) {
+  currentVolume = gain;
+  currentVolumeSlider = position;
   updateListeningGain(VOLUME_SMOOTH_S);
   emit();
 }
@@ -1465,6 +1561,7 @@ document.addEventListener('visibilitychange', () => {
   else syncTimerPreview();
 });
 window.addEventListener('pageshow', handlePageReturn);
+window.addEventListener('storage', syncSharedVolume);
 // Chromium lifecycle events are optional hints. Hiding or freezing the page
 // never proactively suspends a context that can continue playing.
 if ('onfreeze' in document) {

@@ -447,6 +447,33 @@ test('live EQ targets smooth the filters and boost trim without touching the env
   audio.stop(false);
 });
 
+test('half volume slider travel uses linear 0.125 through the boosted EQ headroom path', async () => {
+  const audio = await freshAudio();
+  await audio.play();
+  try {
+    const [volume, transport] = instance.gainNodes.map(node => node.gain);
+    instance.fixedTime = 2;
+    const transportEvents = transport.events.slice();
+    audio.setVolumeSlider(0.5);
+    assert.equal(audio.getState().volumeSlider, 0.5);
+    assert.equal(audio.getCurrentVolume(), 0.125);
+    assert.equal(volume.events.at(-1)[1], 0.0625);
+
+    audio.setStillEqLow(12);
+    audio.setStillEqMid(12);
+    audio.setStillEqHigh(12);
+    const halfSliderTarget = volume.events.at(-1)[1];
+    audio.setVolume(0.125);
+    assert.equal(volume.events.at(-1)[1], halfSliderTarget);
+    assert.ok(halfSliderTarget > 0 && halfSliderTarget <= 0.0625);
+    audio.setVolumeSlider(1);
+    assert.ok(volume.events.at(-1)[1] < 0.5, 'full travel still engages boost trim');
+    assert.deepEqual(transport.events, transportEvents);
+  } finally {
+    audio.stop(false);
+  }
+});
+
 test('headroom follows the audible buffer through volume changes and failed replacement', async () => {
   const audio = await freshAudio();
   audio.setType('brown');

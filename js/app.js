@@ -592,8 +592,9 @@ function renderAudio(state) {
   setText(els.minimisedStatus, state.status);
   renderOfflineUpdate();
 
-  els.volume.setAttribute('aria-valuenow', String(state.volume));
-  els.volume.setAttribute('aria-valuetext', `${Math.round(state.volume * 100)} percent`);
+  els.volume.value = state.volumeSlider;
+  els.volume.setAttribute('aria-valuenow', els.volume.value);
+  els.volume.setAttribute('aria-valuetext', `${Math.round(els.volume.valueAsNumber * 100)} percent`);
 
   // Keep the timer readout in sync when the engine changes the value
   updateTimerDisplay(state);
@@ -788,9 +789,6 @@ function renderChrome(state) {
 // Restore control positions from persisted state
 // ----------------------------------------------------------
 function restoreControlValues() {
-  els.volume.value = audio.getCurrentVolume();
-
-
   const eq = audio.getStillEqValues();
   els.eqLow.value = eq.low;
   els.eqMid.value = eq.mid;
@@ -877,7 +875,7 @@ function bindEvents(diagnostics) {
     btn.addEventListener('click', () => audio.setType(btn.dataset.type));
   });
 
-  els.volume.addEventListener('input', e => audio.setVolume(parseFloat(e.target.value)));
+  els.volume.addEventListener('input', e => audio.setVolumeSlider(e.target.valueAsNumber));
 
   els.timer.addEventListener('input', e => audio.setTimerHours(Number(e.target.value)));
   els.timerPresets.forEach(button => {

@@ -97,6 +97,27 @@ tryout. [A3 recovery evidence](../.codex/evidence/2026-11-30/audio/p8-recovery.m
 
 ## Output gain and colour changes
 
+The volume slider maps position `x` to linear gain `x³`. Half travel sets
+gain to 0.125, about −18 dB relative to full travel. The default gain remains
+0.22, shown at 60% travel. Positions below 0.10 produce less than 0.001
+gain (−60 dB relative to full travel), effectively silent by design.
+The curve has been checked in browser renders. Listening on a physical device
+is still unverified. The range rounds the displayed position to its step.
+Only an input changes the gain. Programmatic volume getters and
+`setVolume(gain)` use linear gain.
+
+The old and new versions share two values. `complexNoise_volume` always holds
+the linear gain, so an older version or rollback starts at the saved level.
+`complexNoise_volumeCubicV1` holds the corresponding slider position and
+marks the migration. Writes from the new version keep both values in step.
+An open tab follows a matching pair saved by another current-version tab,
+including a deliberate raise, and does not write it back. On load or when an
+incoming pair disagrees, the new version keeps the quieter valid gain and
+repairs the pair. This handles old-version writes and partial saves. If either value is invalid, the other valid
+value supplies the gain. If both are invalid on load, gain defaults to 0.22.
+An open tab already running pre-A6 code picks up the shared gain the next
+time it loads. The new version listens for changes while it is open.
+
 The analyser reads the filtered noise before the listening volume and transport
 envelope. Volume changes use a 20 ms smoothing time constant. The independent
 envelope controls start, stop, colour changes and the sleep timer. Fresh Play

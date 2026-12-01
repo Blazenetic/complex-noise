@@ -319,16 +319,54 @@ export function registerPlaybackCases(test) {
     assertEqual(after.mini, after.primary, 'mini status follows the same snapshot');
   });
 
-  test('invalid stored volume uses the soft default and valid values survive reload', async page => {
-    for (const [stored, expected] of [
-      ['22', 0.22], ['1.5', 0.22], ['-3', 0.22], ['abc', 0.22], ['0', 0], ['0.73', 0.73], ['1', 1],
+  test('volume migration preserves first Play gain and renders the cubic range position', async page => {
+    await page.addInitScript(() => {
+      const createGain = window.AudioContext.prototype.createGain;
+      window.volumeNodes = [];
+      window.AudioContext.prototype.createGain = function () {
+        const node = createGain.call(this);
+        window.volumeNodes.push(node);
+        return node;
+      };
+    });
+    for (const [stored, gain] of [
+      [null, 0.22], ['22', 0.22], ['-3', 0.22], ['abc', 0.22],
+      ['0', 0], ['0.22', 0.22], ['0.5', 0.5], ['1', 1],
     ]) {
-      await page.evaluate(value => localStorage.setItem('complexNoise_volume', value), stored);
+      await page.evaluate(value => {
+        localStorage.removeItem('complexNoise_volumeCubicV1');
+        if (value === null) localStorage.removeItem('complexNoise_volume');
+        else localStorage.setItem('complexNoise_volume', value);
+      }, stored);
       await page.reload({ waitUntil: 'load' });
-      await until(page, () => window.complexNoiseStill, 3000, 'app boots after volume restore');
-      assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
-        expected, `stored volume ${stored}`);
+      await clickPlay(page);
+      await until(page, () => window.complexNoiseStill.getAudioState().isPlaying,
+        5000, 'first Play starts');
+      const result = await page.evaluate(() => {
+        const slider = document.getElementById('volume');
+        return {
+          value: slider.valueAsNumber,
+          aria: slider.getAttribute('aria-valuenow'),
+          text: slider.getAttribute('aria-valuetext'),
+          gain: window.complexNoiseStill.getAudioState().volume,
+          nodeGain: window.volumeNodes[0].gain.value,
+        };
+      });
+      const percent = Math.round(Math.cbrt(gain) * 100);
+      assertEqual(result.gain, gain, `linear gain for ${stored}`);
+      assertEqual(result.nodeGain, Math.fround(gain * 0.5), `first Play listening stage for ${stored}`);
+      assertEqual(result.value, percent / 100, `range position for ${stored}`);
+      assertEqual(Number(result.aria), result.value, 'ARIA numeric value follows range');
+      assertEqual(result.text, `${percent} percent`, 'ARIA text follows range');
     }
+
+    const slider = page.locator('#volume');
+    await slider.fill('0.5');
+    assertEqual(await slider.getAttribute('aria-valuetext'), '50 percent', 'live range input updates ARIA');
+    assertEqual(await page.evaluate(() => window.complexNoiseStill.getAudioState().volume),
+      0.125, 'live half-travel input selects 0.125 linear gain');
+    await until(page, () => Math.abs(window.volumeNodes[0].gain.value - 0.0625) < 0.0001,
+      3000, 'live listening stage settles at the half-travel gain');
   });
 
   test('audio recovery resumes the existing loop after context suspension', async page => {

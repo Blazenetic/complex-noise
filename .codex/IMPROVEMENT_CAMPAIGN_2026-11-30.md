@@ -880,26 +880,89 @@ protection; pruning branches or worktrees; any device-test publication.
 
 ## Programme progress (liaison record)
 
-The liaison owns this section; workers return deltas to it.
+The [programme plan #57](https://github.com/Blazenetic/complex-noise/pull/57)
+and the [interim record #68](https://github.com/Blazenetic/complex-noise/pull/68)
+are on `main`. Forge records the first three campaigns under
+`cmp_0904a61cdfbe4fb7`, `cmp_fe835523596a4513` and `cmp_5bda6ab4b39745bb`,
+respectively.
 
-| Campaign | Forge record | Units merged | Open |
-| --- | --- | --- | --- |
-| 1 (waves 0–1) | `cmp_0904a61cdfbe4fb7` | #57 plan, Q2 #58, Q1 #59, U2 #60, Q3 #61, U1 #62, R1 #64 | A1 #63 (follow-up for review A1-R1 and A1-R2) |
-| 2 (wave 2) | `cmp_fe835523596a4513` | U4 #65, R2 #66, U3 #67 | A2 and P1 (after A1) |
+| Unit | PR | Status |
+| --- | --- | --- |
+| A1 Transactional audio setup and input normalisation | [#63](https://github.com/Blazenetic/complex-noise/pull/63) | Merged |
+| A2 Volume gain, envelopes and EQ headroom | [#72](https://github.com/Blazenetic/complex-noise/pull/72) | Merged |
+| A3 Interruption recovery and lifecycle hooks | [#78](https://github.com/Blazenetic/complex-noise/pull/78) | Merged |
+| A4 Opt-in playback diagnostics | [#83](https://github.com/Blazenetic/complex-noise/pull/83) | Merged |
+| A5 Sleep timer engine and fade | [#82](https://github.com/Blazenetic/complex-noise/pull/82) | Merged with U7 |
+| A6 Cubic volume curve and migration | [#84](https://github.com/Blazenetic/complex-noise/pull/84) | Merged |
+| A7 Sample-rate sound matching | [#85](https://github.com/Blazenetic/complex-noise/pull/85) | Merged |
+| P1 Playback audio session | [#69](https://github.com/Blazenetic/complex-noise/pull/69) | Merged |
+| P2 Media Session metadata and actions | [#80](https://github.com/Blazenetic/complex-noise/pull/80) | Merged |
+| P3 Media-element bridge experiment | — | Device-gated |
+| P4 Let the screen sleep | — | Device-gated |
+| P5 Offline service worker and prompted updates | [#74](https://github.com/Blazenetic/complex-noise/pull/74) | Merged |
+| Q1 Harness error reporting and CI limits | [#59](https://github.com/Blazenetic/complex-noise/pull/59) | Merged |
+| Q2 Documentation navigation | [#58](https://github.com/Blazenetic/complex-noise/pull/58) | Merged |
+| Q3 Browser and Node test split | [#61](https://github.com/Blazenetic/complex-noise/pull/61) | Merged |
+| Q4 Cross-browser CI | [#77](https://github.com/Blazenetic/complex-noise/pull/77) | Merged with Firefox and WebKit advisory |
+| Q5 Tested GitHub Pages artifact | [#73](https://github.com/Blazenetic/complex-noise/pull/73) | Merged and deployed |
+| R1 Info layer containment and edge measurement tables | [#64](https://github.com/Blazenetic/complex-noise/pull/64) | Merged |
+| R2 Canvas resize and device-pixel ratio | [#66](https://github.com/Blazenetic/complex-noise/pull/66) | Merged |
+| R3 Renderer invariant tests | [#70](https://github.com/Blazenetic/complex-noise/pull/70) | Merged |
+| R4 Playback idle policy | [#79](https://github.com/Blazenetic/complex-noise/pull/79) | Merged with U8 |
+| U1 Keyboard focus and playback semantics | [#62](https://github.com/Blazenetic/complex-noise/pull/62) | Merged |
+| U2 Contrast, readable text and reduced motion | [#60](https://github.com/Blazenetic/complex-noise/pull/60) | Merged |
+| U3 One document scroller | [#67](https://github.com/Blazenetic/complex-noise/pull/67) | Merged |
+| U4 Honest loading state and module preloads | [#65](https://github.com/Blazenetic/complex-noise/pull/65) | Merged |
+| U5 PWA identity, icons and content security policy | [#71](https://github.com/Blazenetic/complex-noise/pull/71) | Merged |
+| U6 Calm defaults and first run | [#75](https://github.com/Blazenetic/complex-noise/pull/75) | Merged with polish in [#82](https://github.com/Blazenetic/complex-noise/pull/82) |
+| U7 Sleep timer controls and countdown | [#82](https://github.com/Blazenetic/complex-noise/pull/82) | Merged with A5 |
+| U8 Night mode | [#79](https://github.com/Blazenetic/complex-noise/pull/79) | Merged with R4 |
+| U9 `app.js` decomposition | — | Deferred |
+| U10 CSS tokens, breakpoints and selector check | [#86](https://github.com/Blazenetic/complex-noise/pull/86) | Merged |
+| W1 Cross-browser triage and Stats fixture follow-up | [#81](https://github.com/Blazenetic/complex-noise/pull/81), [#87](https://github.com/Blazenetic/complex-noise/pull/87) | Both merged |
 
-- `main` at `16ce196` passes `npm run check` (62/62) locally.
-- Each campaign 1 unit passed CI before merge. Claude (high effort)
-  independently reviewed Q1, A1 and R1, and their findings were fixed or
-  queued. The liaison checked Q2, U2, Q3, U1, U3, U4 and R2.
-- Research for later units is in [`research/`](research/). It used public
-  questions only and has not been checked on a device.
-- **Adjustments from research:**
-  - Q5 deploys from a job in the CI workflow that `needs:` the test jobs,
-    rather than through `workflow_run`.
-  - P5 keeps a hand-bumped cache version with a CI consistency check, so there
-    is still no build step.
-  - P3 favours the pre-rendered WAV `<audio loop>` variant.
-  - A2 tracks envelope values in JavaScript, because Firefox has no
-    `cancelAndHoldAtTime`. Static boost-aware trim comes first, with a
-    WaveShaper as a safety net.
-  - A6 reconsiders `x³` against D7's `v²`.
+### Decisions reflected in the implementation
+
+- A2 uses independent listening volume and transport gains, colour-aware
+  headroom and a final soft ceiling. The envelope model supports browsers
+  without `cancelAndHoldAtTime`.
+- A6 uses `x³`, with cube-root migration to preserve the saved gain. It keeps
+  the legacy gain in sync for rollback, follows complete current-version
+  changes across tabs and repairs inconsistent pairs to the quieter gain.
+- Q5 packages and deploys in the CI workflow after Chromium passes. The Pages
+  source was switched to GitHub Actions.
+- P5 starts from its cached shell when available and prompts before reloading
+  an update. CI verifies a content-derived cache version and the packaged
+  precache inventory. The app remains build-free.
+
+### Open device gates and deferred work
+
+| Item | Remaining evidence or decision |
+| --- | --- |
+| P3 Media-element bridge | Compare the live graph bridge with the pre-rendered WAV `<audio loop>` variant. Keep the experiment behind a flag, off by default. Any locked-screen claim requires the relevant overnight device results. |
+| P4 Let the screen sleep | Keep the wake-lock policy until P2/P3 and the device runs demonstrate playback with the screen locked. |
+| [Section 4 device matrix](#4-device-evidence-that-chromium-cannot-supply) | Record audible output on Android Chrome and iOS Safari, in browser and installed modes, including locked-screen sessions and interruptions. Overnight survival, the reported cutout, and device battery impact remain unverified. |
+| U9 `app.js` decomposition | Deferred for a separate refactor that preserves the existing state subscriptions and DOM-writing boundary. |
+
+[Platform research](research/) informs the device experiments. The browser
+suite measures app behaviour. The device matrix must verify audible output.
+
+### D12 Firefox and WebKit advisory results
+
+Q4 leaves Firefox and WebKit advisory. The earlier WebKit failure on
+`1447366` was in the retained edge-table Stats fixture. W1 made the fixture
+set its view state before checking the rendered row. The liaison restarted
+the five-run count at the U10 merge `835714a`. [Earlier run](https://github.com/Blazenetic/complex-noise/actions/runs/46537306261) · [W1 follow-up](https://github.com/Blazenetic/complex-noise/pull/87)
+
+| Main commit | Firefox passed / skipped / failed | WebKit passed / skipped / failed | Run |
+| --- | ---: | ---: | --- |
+| `835714a` U10 | 88 / 4 / 0 | 91 / 1 / 0 | [CI](https://github.com/Blazenetic/complex-noise/actions/runs/46539576500) |
+| `e66f890` A4 | 91 / 4 / 0 | 94 / 1 / 0 | [CI](https://github.com/Blazenetic/complex-noise/actions/runs/46540823037) |
+| `3ce035e` A7 | 93 / 4 / 0 | 96 / 1 / 0 | [CI](https://github.com/Blazenetic/complex-noise/actions/runs/46543458698) |
+| `bf854c8` A6 | 98 / 4 / 0 | 101 / 1 / 0 | [CI](https://github.com/Blazenetic/complex-noise/actions/runs/46544399179) |
+
+The streak stands at four of five qualifying main runs, with zero failures. The
+[browser skip list](../tests/lib/browser-skips.mjs) records why those tests
+are skipped. A docs-only skip supplies no browser evidence. Promoting the
+advisory jobs requires five consecutive qualifying runs and the liaison's
+decision.

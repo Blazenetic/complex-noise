@@ -7,6 +7,56 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/), with 
 **Documents**  
 [Live demo](https://blazenetic.github.io/complex-noise/) · [Meet the Lab](docs/meet-the-lab.md) · [History](docs/history.md) · [Teachings & Learnings](docs/teachings-and-learnings.md) · [Blame](docs/blame.md) · [Contributing](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) · [Info Layer](docs/info-layer.md) · [All docs](docs/)
 
+## Sleep controls and reliability — 1 December 2026
+
+### Playback and installation
+
+- Roll back incomplete audio setup and keep invalid stored volume and timer
+  values within safe bounds. ([#63](https://github.com/Blazenetic/complex-noise/pull/63))
+- Retry interrupted playback, preserve the sleep deadline and fade back in
+  when the audio clock confirms playback. ([#78](https://github.com/Blazenetic/complex-noise/pull/78))
+- Add opt-in playback diagnostics with a local report, cutout marks and
+  separate heartbeat retention. ([#83](https://github.com/Blazenetic/complex-noise/pull/83))
+- Add sleep timer presets, Stop at, a countdown, +15 min and a configurable
+  fade-out. ([#82](https://github.com/Blazenetic/complex-noise/pull/82))
+- Give the volume slider finer control at low levels. Preserve existing gain
+  and mute through upgrades and rollbacks, and sync current settings across
+  tabs. ([#84](https://github.com/Blazenetic/complex-noise/pull/84))
+- Request the playback audio session during Play where supported and connect
+  Media Session controls where the platform exposes them.
+  ([#69](https://github.com/Blazenetic/complex-noise/pull/69), [#80](https://github.com/Blazenetic/complex-noise/pull/80))
+- Show loading and startup failures clearly, preload the app modules and add
+  install icons, manifest identity and a content security policy.
+  ([#65](https://github.com/Blazenetic/complex-noise/pull/65), [#71](https://github.com/Blazenetic/complex-noise/pull/71))
+- Allow offline playback after a successful cache install. Updates offer a
+  reload when playback is paused. ([#74](https://github.com/Blazenetic/complex-noise/pull/74))
+
+### Interface and Still Field
+
+- Improve keyboard focus, playback labels, contrast and touch targets. Honour
+  reduced motion in the minimised controls and use one document scroller.
+  ([#62](https://github.com/Blazenetic/complex-noise/pull/62), [#60](https://github.com/Blazenetic/complex-noise/pull/60), [#67](https://github.com/Blazenetic/complex-noise/pull/67))
+- Keep first-run controls quiet, put optional controls in disclosures and add
+  a dismissible listening safety note. ([#75](https://github.com/Blazenetic/complex-noise/pull/75))
+- Add Night mode and reduce Still Field work after five minutes of playback
+  without input. ([#79](https://github.com/Blazenetic/complex-noise/pull/79))
+- Keep the field drawing if the info layer fails, grow edge measurement tables
+  as needed, and preserve canvas buffers when backing dimensions stay the same.
+  Follow display density changes. ([#64](https://github.com/Blazenetic/complex-noise/pull/64), [#66](https://github.com/Blazenetic/complex-noise/pull/66))
+- Consolidate typography, focus and glass tokens and add a CSS selector check.
+  ([#86](https://github.com/Blazenetic/complex-noise/pull/86))
+
+### Tests and documentation
+
+- Repair documentation links and navigation. Make unexpected browser errors
+  fail the suite and give each browser case a time limit. Split tests into
+  browser and Node cases and add renderer invariant coverage.
+  ([#58](https://github.com/Blazenetic/complex-noise/pull/58), [#59](https://github.com/Blazenetic/complex-noise/pull/59), [#61](https://github.com/Blazenetic/complex-noise/pull/61), [#70](https://github.com/Blazenetic/complex-noise/pull/70))
+- Run Firefox and WebKit as advisory CI jobs and stabilise the affected
+  browser fixtures. ([#77](https://github.com/Blazenetic/complex-noise/pull/77), [#81](https://github.com/Blazenetic/complex-noise/pull/81), [#87](https://github.com/Blazenetic/complex-noise/pull/87))
+
+---
+
 ## Sample-rate sound matching — 1 December 2026
 
 - Use the existing 48 kHz sound as the reference and reduce colour drift

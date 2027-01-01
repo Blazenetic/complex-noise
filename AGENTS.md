@@ -391,9 +391,11 @@ in Node, including the palette, edge tables, transcript slots and HUD formatters
   All of it is disabled alongside the sliders when the field is off.
 - **Canvas overlays** — node callouts, edge dimensions and the source listing
   are three independent persisted settings, exposed as a chip bank in the Field
-  Lab (`.lab-chip`, `aria-pressed`). Each is also gated behind Stats and the
-  field switch. The source listing additionally folds from its own on-canvas
-  title bar via `handleOverlayPointer()`; that fold is session-only.
+  Lab (`.lab-chip`, `aria-pressed`). Each is gated behind Stats and the
+  field switch for painting; with the field on, selecting a chip while Stats
+  is off restores Stats and activates that overlay. The source listing
+  additionally folds from its own on-canvas title bar via
+  `handleOverlayPointer()`; that fold is session-only.
 - **Background texture** — controllable procedural overlay (default on). Independent of the field, so it stays available with the field off. Toggle in the Still Field card.
 - **Field Lab** (`#labPanel`, under the equaliser, open by default) — node
   density, link reach, trail persistence, perspective, callout dwell, frame cap

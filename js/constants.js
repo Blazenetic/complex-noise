@@ -51,7 +51,7 @@ export const DEFAULTS = {
   stillFieldEnabled: true,
   stillFieldIntensity: 0.7,
   stillFieldSpeed: 2.0,
-  stillFieldNerd: false,
+  stillFieldNerd: true,
   stillFieldTexture: true,
   stillGlassTransparent: false,
   uiChromeHidden: false,
@@ -66,7 +66,7 @@ export const DEFAULTS = {
   stillFieldFps: 30,
   // Independent canvas overlays. Stats is their master switch.
   stillFieldCode: false,
-  stillFieldCallouts: false,
+  stillFieldCallouts: true,
   stillFieldEdges: true,
 };
 

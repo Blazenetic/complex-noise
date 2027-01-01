@@ -7,6 +7,13 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/), with 
 **Documents**  
 [Live demo](https://blazenetic.github.io/complex-noise/) · [Meet the Lab](docs/meet-the-lab.md) · [History](docs/history.md) · [Teachings & Learnings](docs/teachings-and-learnings.md) · [Blame](docs/blame.md) · [Contributing](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) · [Info Layer](docs/info-layer.md) · [All docs](docs/)
 
+## Callouts and disclosure cues — 2 January 2027
+
+- Enable Stats and node callouts by default; allow selecting an overlay to
+  restore Stats without erasing saved overlay preferences.
+- Add a subtle violet accent to the Look and Show the lab disclosure controls
+  in both themes.
+
 ## Sleep controls and reliability — 1 December 2026
 
 ### Playback and installation

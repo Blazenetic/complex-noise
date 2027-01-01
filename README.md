@@ -116,6 +116,10 @@ Default **on**. Intensity and speed controls (practical range 0.7–4.8). Batter
 > **Darling:** No.
 
 ### Stats / Info Layer
+
+Stats and node callouts start on by default. If Stats is switched off, selecting
+Callouts in the Lab restores the info layer. Saved overlay choices are retained.
+
 Engineering-drawing callouts with leader lines, axis-coloured transform rows (X red, Y green, Z blue — the convention that actually makes sense), edge dimensions rotated onto the lines they measure, and a Live / Math / Code panel that shows real numbers, live equations with their operands evaluated, and per-stage timings.
 
 ![The complete info layer in the dark theme](docs/screenshots/info-layer-dark.png)

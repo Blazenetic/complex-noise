@@ -1307,6 +1307,12 @@ input[type="range"]:disabled {
   font: inherit;
 }
 
+/* A quiet violet cue for the two optional disclosures, even on touch screens. */
+:is(.look-panel, .still-lab) > summary {
+  color: color-mix(in srgb, var(--text-muted) 60%, var(--purple-bright));
+  background: color-mix(in srgb, transparent 94%, var(--purple));
+}
+
 .still-lab:not([open]) .lab-title-open,
 .still-lab[open] .lab-title-closed {
   display: none;
@@ -1323,6 +1329,11 @@ input[type="range"]:disabled {
   transition: transform 0.2s;
   text-transform: none;
   letter-spacing: 0;
+}
+
+:is(.look-panel, .still-lab) > summary::after {
+  color: var(--purple-bright);
+  opacity: 1;
 }
 
 .still-panel[open] > summary::after {

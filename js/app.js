@@ -691,14 +691,15 @@ function renderFieldLab(state) {
     btn.disabled = off;
   });
 
-  // Overlay chips. All three are painted by the info layer, so they are dead
-  // whenever the field or Stats is off — the same reasoning as the sliders.
-  const overlaysOff = off || !state.nerd;
-  setChip(els.fieldCalloutToggle, state.callouts, overlaysOff);
-  setChip(els.fieldEdgeToggle, state.edges, overlaysOff);
-  setChip(els.fieldCodeToggle, state.code, overlaysOff);
-  const overlaysOn = (state.callouts ? 1 : 0) + (state.edges ? 1 : 0) + (state.code ? 1 : 0);
-  setText(els.fieldOverlayValue, `${overlaysOn} of 3`);
+  // Stats is the master gate, but selecting an inactive overlay can reopen it.
+  // The chips report effective state, while the stored choices survive Stats off.
+  setChip(els.fieldCalloutToggle, state.nerd && state.callouts, off);
+  setChip(els.fieldEdgeToggle, state.nerd && state.edges, off);
+  setChip(els.fieldCodeToggle, state.nerd && state.code, off);
+  const overlaysOn = state.nerd
+    ? (state.callouts ? 1 : 0) + (state.edges ? 1 : 0) + (state.code ? 1 : 0)
+    : 0;
+  setText(els.fieldOverlayValue, off ? 'Field off' : state.nerd ? `${overlaysOn} of 3` : 'Stats off · tap to enable');
 
   if (els.fieldLabReset) els.fieldLabReset.disabled = off;
 }
@@ -708,6 +709,16 @@ function setChip(el, on, disabled) {
   if (!el) return;
   el.setAttribute('aria-pressed', on ? 'true' : 'false');
   el.disabled = disabled;
+}
+
+/** Activate an overlay even if its Stats master was previously switched off. */
+function toggleOverlay(get, set) {
+  if (!stillField.getStillFieldNerd()) {
+    set(true);
+    stillField.setStillFieldNerd(true);
+  } else {
+    set(!get());
+  }
 }
 
 /** Set a range's position, its spoken value and its disabled state in one go. */
@@ -980,17 +991,17 @@ function bindEvents(diagnostics) {
   // Overlay chips are toggle buttons, so Enter and Space both come free.
   if (els.fieldCodeToggle) {
     els.fieldCodeToggle.addEventListener('click', () => {
-      stillField.setStillFieldCode(!stillField.getStillFieldCode());
+      toggleOverlay(stillField.getStillFieldCode, stillField.setStillFieldCode);
     });
   }
   if (els.fieldCalloutToggle) {
     els.fieldCalloutToggle.addEventListener('click', () => {
-      stillField.setStillFieldCallouts(!stillField.getStillFieldCallouts());
+      toggleOverlay(stillField.getStillFieldCallouts, stillField.setStillFieldCallouts);
     });
   }
   if (els.fieldEdgeToggle) {
     els.fieldEdgeToggle.addEventListener('click', () => {
-      stillField.setStillFieldEdges(!stillField.getStillFieldEdges());
+      toggleOverlay(stillField.getStillFieldEdges, stillField.setStillFieldEdges);
     });
   }
   if (els.fieldLabReset) {

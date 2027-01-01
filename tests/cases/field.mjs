@@ -6,8 +6,8 @@ export function registerFieldCases(test) {
     await page.evaluate(async ({ callouts, code }) => {
       const field = await import('/js/still-field.js');
       field.setStillFieldNerd(true);
-      if (callouts) field.setStillFieldCallouts(true);
-      if (code) field.setStillFieldCode(true);
+      field.setStillFieldCallouts(callouts);
+      field.setStillFieldCode(code);
     }, { callouts, code });
   }
 
@@ -148,7 +148,7 @@ export function registerFieldCases(test) {
     assertEqual(await page.inputValue('#fieldDwell'), '14', 'callout dwell should default to 14 s');
     assertEqual(await page.getAttribute('.fps-seg[data-fps="30"]', 'aria-pressed'), 'true', '30 fps should be the default cap');
     assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'false', 'source overlay should default to off');
-    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'node callouts should default to off');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'node callouts should default to on');
     assertEqual(await page.getAttribute('#fieldEdgeToggle', 'aria-pressed'), 'true', 'edge dimensions should default to on');
   });
 
@@ -494,7 +494,7 @@ export function registerFieldCases(test) {
 
     await page.click('#fieldLabReset');
     await page.waitForTimeout(200);
-    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'reset should restore the off default for callouts');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'reset should restore the on default for callouts');
     assertEqual(await page.getAttribute('#fieldEdgeToggle', 'aria-pressed'), 'true', 'reset should restore dimensions');
   });
 

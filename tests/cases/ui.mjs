@@ -168,9 +168,11 @@ export function registerBootCases(test) {
     assertEqual(booted, 'object', 'app did not boot (window.complexNoiseStill missing)');
   });
 
-  test('fresh profile starts with collapsed Look and Lab and optional overlays off', async page => {
-    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'false', 'Stats should default to off');
-    assert(await page.locator('#nerdHud').isHidden(), 'HUD should be hidden on first run');
+  test('fresh profile starts with collapsed Look and Lab and callouts on', async page => {
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Stats should default to on');
+    assert(await page.locator('#nerdHud').isVisible(), 'HUD should be visible on first run');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'Callouts should default to on');
+    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'false', 'Source should default to off');
     assert(await page.locator('#labPanel > summary').isVisible(), 'Show the lab should be available immediately');
     assert(await page.locator('#stillFieldNerdToggle').isHidden(), 'Lab should start closed');
     assert(await page.locator('#stillFieldToggle').isHidden(), 'Look should start closed');
@@ -216,6 +218,24 @@ export function registerBootCases(test) {
       'the open lab uses a concise heading');
     assertEqual(await page.getByRole('heading', { level: 2, name: 'Show the lab', exact: true }).count(), 0,
       'only the current lab heading appears in the accessibility tree');
+  });
+
+  test('Look and Lab disclosures have a violet affordance in both themes', async page => {
+    for (const theme of ['dark', 'bone']) {
+      await page.evaluate(async name => (await import('/js/theme.js')).applyStillTheme(name), theme);
+      for (const id of ['lookPanel', 'labPanel']) {
+        const cue = await page.locator(`#${id} > summary`).evaluate(el => ({
+          chevron: getComputedStyle(el, '::after').color,
+          opacity: getComputedStyle(el, '::after').opacity,
+          background: getComputedStyle(el).backgroundColor,
+          accent: getComputedStyle(el).getPropertyValue('--purple-bright').trim(),
+        }));
+        assertEqual(cue.opacity, '1', 'disclosure chevron should be fully visible');
+        assert(cue.accent !== '' && cue.background !== 'rgba(0, 0, 0, 0)', 'disclosure should have a theme accent and tint');
+        assertEqual(cue.chevron, theme === 'dark' ? 'rgb(167, 139, 250)' : 'rgb(91, 33, 168)',
+          'disclosure chevron should use the theme violet');
+      }
+    }
   });
 
   test('playback buttons share the current action label', async page => {
@@ -504,7 +524,7 @@ export function registerThemeAndStatsCases(test) {
 
   test('saved Stats and overlay choices survive reload', async page => {
     await page.click('#labPanel > summary');
-    await page.click('#stillFieldNerdToggle');
+    await page.click('#fieldCalloutToggle');
     await page.click('#fieldCalloutToggle');
     await page.click('#fieldCodeToggle');
     await page.reload();
@@ -518,8 +538,19 @@ export function registerThemeAndStatsCases(test) {
     await page.reload();
     assert(await page.locator('#nerdHud').isHidden(), 'explicitly disabled Stats should stay off');
     assertEqual(await storage(page, 'complexNoise_stillFieldNerd'), 'false', 'Stats off should persist');
-    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'Stats should preserve Callouts');
-    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'true', 'Stats should preserve Source');
+    assertEqual(await storage(page, 'complexNoise_stillFieldCallouts'), 'true', 'Stats should preserve Callouts');
+    assertEqual(await storage(page, 'complexNoise_stillFieldCode'), 'true', 'Stats should preserve Source');
+    await page.click('#labPanel > summary');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'suppressed Callouts should read off');
+    assert(await page.locator('#fieldCalloutToggle').isEnabled(), 'Callouts must be actionable with Stats off');
+    await page.click('#fieldCalloutToggle');
+    assertEqual(await page.getAttribute('#stillFieldNerdToggle', 'aria-pressed'), 'true', 'Callouts should restore Stats');
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'true', 'Callouts should be active again');
+    assertEqual(await page.getAttribute('#fieldCodeToggle', 'aria-pressed'), 'true', 'Source preference should be restored');
+    await page.click('#fieldCalloutToggle');
+    assertEqual(await storage(page, 'complexNoise_stillFieldCallouts'), 'false', 'explicit Callouts off should persist');
+    await page.reload();
+    assertEqual(await page.getAttribute('#fieldCalloutToggle', 'aria-pressed'), 'false', 'saved Callouts off survives reload');
   });
 
   test('the safety note stays dismissed on reload', async page => {

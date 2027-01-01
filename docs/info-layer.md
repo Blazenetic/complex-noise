@@ -50,7 +50,9 @@ glyph edges intact; a halo is blur by definition.
   that gets painted over the field: **Callouts**, **Dimensions**, **Source**.
   They are separate settings because they cost different amounts and suit
   different moods; one switch for all three meant wanting quiet edges cost you
-  the callouts too. The row carries a live `n of 3` readout.
+  the callouts too. The row carries a live `n of 3` readout. When Stats is off,
+  the chips show the overlays as inactive; selecting one restores Stats and
+  activates that overlay, without losing other saved choices.
 - **Source overlay fold** — press the listing’s own title bar on the field. It
   collapses to a header bar carrying the file name, the line count and a
   chevron. The listing is canvas, so this is a hit test rather than a button
@@ -59,7 +61,7 @@ glyph edges intact; a halo is blur by definition.
 - **Show the lab** opens the Field Lab from below the playback card. The Lab
   contains Stats, renderer settings and the three overlay chips.
 
-Stats, Callouts and Source default to off. Saved choices are restored from
+Stats, Callouts and Dimensions default to on; Source defaults to off. Saved choices are restored from
 `complexNoise_stillFieldNerd`, `complexNoise_stillFieldCallouts`,
 `complexNoise_stillFieldEdges` and `complexNoise_stillFieldCode`. The HUD and
 source listing folds apply for the current session.
@@ -422,7 +424,7 @@ the four, against the budget the current cap allows.
 | Perspective | 0.3–1.6 | 0.75 | Depth strength; also re-derives the world plane |
 | Callout dwell | 4–26 s | 14 s | Mean seconds per detail mode |
 | Frame rate | 30 / 45 / 60 | 30 | Render cap |
-| Callouts | on / off | off | Node callouts on the canvas |
+| Callouts | on / off | on | Node callouts on the canvas |
 | Dimensions | on / off | on | Edge dimensions on the canvas |
 | Source | on / off | off | The on-canvas source listing |
 

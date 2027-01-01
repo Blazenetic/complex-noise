@@ -61,7 +61,9 @@ glyph edges intact; a halo is blur by definition.
 - **Show the lab** opens the Field Lab from below the playback card. The Lab
   contains Stats, renderer settings and the three overlay chips.
 
-Stats, Callouts and Dimensions default to on; Source defaults to off. Saved choices are restored from
+Stats, Callouts and Dimensions default to on; Source defaults to off.
+This applies to fresh profiles and unset preferences; existing explicit choices
+are preserved. Saved choices are restored from
 `complexNoise_stillFieldNerd`, `complexNoise_stillFieldCallouts`,
 `complexNoise_stillFieldEdges` and `complexNoise_stillFieldCode`. The HUD and
 source listing folds apply for the current session.

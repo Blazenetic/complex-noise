@@ -699,7 +699,7 @@ function renderFieldLab(state) {
   const overlaysOn = state.nerd
     ? (state.callouts ? 1 : 0) + (state.edges ? 1 : 0) + (state.code ? 1 : 0)
     : 0;
-  setText(els.fieldOverlayValue, state.nerd ? `${overlaysOn} of 3` : 'Stats off · tap to enable');
+  setText(els.fieldOverlayValue, off ? 'Field off' : state.nerd ? `${overlaysOn} of 3` : 'Stats off · tap to enable');
 
   if (els.fieldLabReset) els.fieldLabReset.disabled = off;
 }

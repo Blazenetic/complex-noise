@@ -780,7 +780,7 @@ export function registerMobileCases(test) {
   test('mobile document scroll remeasures the Still Field keep-outs', async page => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.click('#lookPanel > summary');
-    const initialTop = await page.locator('main').evaluate(async el => {
+    const baseline = await page.locator('main').evaluate(async el => {
       // Drain the resize measurement before observing the next measurement.
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const measure = el.getBoundingClientRect.bind(el);
@@ -789,17 +789,26 @@ export function registerMobileCases(test) {
         window.lastKeepOutTop = rect.top;
         return rect;
       };
-      return measure().top;
+      // Opening Look may scroll it into view, particularly when the default
+      // Stats header occupies space above the main controls.
+      return { top: measure().top, y: window.scrollY };
     });
     await page.mouse.move(380, 700);
     await page.mouse.wheel(0, 400);
-    await until(page, () => window.scrollY > 0 && Number.isFinite(window.lastKeepOutTop), 3000,
-      'wheel input must scroll the document and trigger a keep-out measurement');
-    const { measuredTop, y, bodyY } = await page.evaluate(() => ({
-      measuredTop: window.lastKeepOutTop, y: window.scrollY, bodyY: document.body.scrollTop,
-    }));
+    const sample = await until(page, start => {
+      const y = window.scrollY;
+      const measuredTop = window.lastKeepOutTop;
+      const expectedTop = start.top - (y - start.y);
+      // Scroll and the scheduled animation-frame measurement can arrive on
+      // different frames. Capture both in the same successful poll.
+      return y > start.y && Number.isFinite(measuredTop) &&
+        Math.abs(measuredTop - expectedTop) <= 1 &&
+        { measuredTop, expectedTop, bodyY: document.body.scrollTop };
+    }, 3000, 'wheel input must scroll the document and remeasure its current viewport position', baseline);
+    const { measuredTop, expectedTop, bodyY } = await sample.jsonValue();
+    await sample.dispose();
     assertEqual(bodyY, 0, 'body must have no independent scroll offset');
-    assertEqual(measuredTop, initialTop - y, 'keep-outs must reflect the new viewport position');
+    assert(Math.abs(measuredTop - expectedTop) <= 1, 'keep-outs must reflect the new viewport position');
   });
 
   test('mobile immersion locks document scroll and restores the reading position', async page => {
